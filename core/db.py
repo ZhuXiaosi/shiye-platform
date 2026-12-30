@@ -32,7 +32,8 @@ CREATE TABLE IF NOT EXISTS announcements (
     fetched_at    TEXT NOT NULL,
     data_origin   TEXT NOT NULL,          -- live | demo
     source_name   TEXT,
-    raw_path      TEXT
+    raw_path      TEXT,
+    claimed_total INTEGER                 -- 公告正文宣称的招聘总人数（岗位表未给人数时兜底）
 );
 CREATE INDEX IF NOT EXISTS idx_ann_scope ON announcements(city, year, kind);
 
@@ -145,6 +146,10 @@ def init_db() -> None:
         conn = connect()
         try:
             conn.executescript(SCHEMA)
+            # 老库补列：announcements.claimed_total 是后加的字段
+            cols = {r[1] for r in conn.execute("PRAGMA table_info(announcements)")}
+            if "claimed_total" not in cols:
+                conn.execute("ALTER TABLE announcements ADD COLUMN claimed_total INTEGER")
             conn.commit()
         finally:
             conn.close()
@@ -160,19 +165,21 @@ def dumps(obj) -> str:
 
 
 def insert_announcement(conn, prov, city, year, title, url, kind, published_at,
-                        data_origin, source_name=None, raw_path=None) -> int:
+                        data_origin, source_name=None, raw_path=None,
+                        claimed_total=None) -> int:
     cur = conn.execute(
         """INSERT INTO announcements
            (province, city, year, title, url, kind, published_at, fetched_at,
-            data_origin, source_name, raw_path)
-           VALUES (?,?,?,?,?,?,?,?,?,?,?)
+            data_origin, source_name, raw_path, claimed_total)
+           VALUES (?,?,?,?,?,?,?,?,?,?,?,?)
            ON CONFLICT(url) DO UPDATE SET
              title=excluded.title, kind=excluded.kind,
              published_at=COALESCE(excluded.published_at, announcements.published_at),
              fetched_at=excluded.fetched_at, data_origin=excluded.data_origin,
-             raw_path=COALESCE(excluded.raw_path, announcements.raw_path)""",
+             raw_path=COALESCE(excluded.raw_path, announcements.raw_path),
+             claimed_total=COALESCE(excluded.claimed_total, announcements.claimed_total)""",
         (prov, city, year, title, url, kind, published_at, now_iso(),
-         data_origin, source_name, raw_path),
+         data_origin, source_name, raw_path, claimed_total),
     )
     conn.commit()
     if cur.lastrowid:
@@ -214,9 +221,14 @@ def scope_stats(conn, city: str, year: int) -> dict:
     anns = conn.execute(
         "SELECT COUNT(*) AS n FROM announcements WHERE city=? AND year=?", (city, year)
     ).fetchone()["n"]
+    claimed = conn.execute(
+        """SELECT COALESCE(MAX(claimed_total),0) AS n FROM announcements
+           WHERE city=? AND year=? AND kind='recruit'""", (city, year)
+    ).fetchone()["n"]
     return {
         "positions": row["positions"] or 0,
         "plan": row["plan"] or 0,
+        "claimed_total": int(claimed or 0),
         "hires": hires,
         "announcements": anns,
         "fetched_at": row["fetched_at"],

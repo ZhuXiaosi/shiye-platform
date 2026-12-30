@@ -167,6 +167,16 @@ def parse_plan(value: str) -> int:
     return int(m.group(0)) if m else 1
 
 
+def claimed_total(text: str) -> int | None:
+    """从公告正文里取宣称的招聘总人数，如「公开招聘611名工作人员」。
+
+    岗位表把人数字写成公式且缓存为 0 时，用这个数在年度层面兜底展示。
+    """
+    nums = [int(m) for m in re.findall(r"(\d{2,5})\s*名", text or "")]
+    nums = [n for n in nums if 10 <= n <= 5000]
+    return max(nums) if nums else None
+
+
 def unmapped_headers(header: list[str], cols: dict[str, int]) -> list[str]:
     """列出没被任何字段认领的表头，便于发现「其他」「备注」这类口径被漏读。"""
     used = set(cols.values())
@@ -488,9 +498,10 @@ def collect(city: str, year: int, force: bool = False) -> dict:
                 log.append(f"跳过 {notice_year} 年公告：{title[:30]}")
                 continue
             stats["notices"] += 1
+            claimed = claimed_total(htmlparse.page_text(html)) if kind == "recruit" else None
             ann_id = db.insert_announcement(
                 conn, province, city, notice_year, title, url, kind, published, "live",
-                src["name"], meta.get("raw_path"))
+                src["name"], meta.get("raw_path"), claimed)
             file_meta = {"province": province, "city": city, "year": notice_year,
                          "source_url": url, "announcement_id": ann_id,
                          "published_at": published}

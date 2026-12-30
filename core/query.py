@@ -216,11 +216,17 @@ def search(params: dict) -> dict:
         memo_units.add(r.get("unit"))
         edu_counts[r.get("edu_level") or "不限"] = edu_counts.get(r.get("edu_level") or "不限", 0) + 1
 
+    # 公告宣称的总人数取最大值而不是求和：同一批次常有统领公告 + 下属单位公告，求和会重复计算
+    claimed = conn.execute(
+        """SELECT COALESCE(MAX(claimed_total), 0) FROM announcements
+           WHERE city=? AND year=? AND kind='recruit'""", (city, year)).fetchone()[0]
+
     stats = {
         "positions": total,
         "units": len(memo_units),
         "plan_total": plan_total,
         "hired_total": hired_total,
+        "claimed_total": int(claimed or 0),
         "filled_positions": status_counts.get("已招满", 0),
         "fill_rate": round(hired_total / plan_total, 4) if plan_total else 0,
         "position_fill_rate": round(status_counts.get("已招满", 0) / total, 4) if total else 0,

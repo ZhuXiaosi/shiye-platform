@@ -108,7 +108,8 @@
     base.forEach((r) => (r.major_cat || "").split("/").filter(Boolean).forEach((c) => {
       majorCount[c] = (majorCount[c] || 0) + 1;
     }));
-    const scope = D.scopes[city + "|" + year] || { positions: 0, announcements: 0, hires: 0, fetched_at: null };
+    const scope = D.scopes[city + "|" + year] ||
+      { positions: 0, announcements: 0, hires: 0, claimed_total: 0, fetched_at: null };
 
     return {
       query: { city: city, year: year, province: province || null },
@@ -121,6 +122,7 @@
         positions: total,
         units: units.size,
         plan_total: planTotal,
+        claimed_total: scope.claimed_total || 0,
         hired_total: hiredTotal,
         filled_positions: statusCount["已招满"] || 0,
         fill_rate: planTotal ? Math.round((hiredTotal / planTotal) * 10000) / 10000 : 0,
@@ -466,6 +468,12 @@
     const gap = Math.max(s.plan_total - s.hired_total, 0);
     const fillPct = Math.round((s.fill_rate || 0) * 1000) / 10;
     const posPct = Math.round((s.position_fill_rate || 0) * 1000) / 10;
+    // 岗位表里人数常是公式且缓存为 0，公告正文的「共招 X 名」作为年度口径兜底展示
+    const claimed = Number(s.claimed_total || 0);
+    const claimHint = claimed > s.plan_total
+      ? `<div class="stat-foot">公告称共招 <b>${fmt(claimed)}</b> 人${s.plan_total
+        ? "（岗位表合计 " + fmt(s.plan_total) + " 人）" : "（岗位表未填人数）"}</div>`
+      : "";
     $("stats").innerHTML = `
       <div class="stat">
         <div class="stat-label">符合条件的岗位</div>
@@ -476,6 +484,7 @@
         <div class="stat-label">招聘人数合计</div>
         <div class="stat-value">${fmt(s.plan_total)}<small>人</small></div>
         <div class="stat-foot">已拟聘 ${fmt(s.hired_total)} 人 · 缺口 <b style="color:${gap > 0 ? "var(--vermilion)" : "var(--ink-2)"}">${fmt(gap)}</b> 人</div>
+        ${claimHint}
         <div class="bar"><i style="width:${Math.min(fillPct, 100)}%"></i></div>
       </div>
       <div class="stat">
