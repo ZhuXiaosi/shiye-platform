@@ -135,13 +135,22 @@ def read_workbook(data: bytes) -> list[tuple[str, list[list[str]]]]:
 
 
 def merged_header(rows: list[list[str]], header_row: int, data_row: int) -> list[str]:
-    """把多行表头按列合并成一列文本，便于按关键词定位字段。"""
+    """把多行表头按列合并成一列文本，便于按关键词定位字段。
+
+    表头深度探测偶尔会把首行数据也吞进来，这里只接受短文本且非纯数字的单元格。
+    """
     width = max((len(r) for r in rows[header_row:data_row]), default=0)
     out = []
     for c in range(width):
         parts = []
-        for r in rows[header_row:data_row]:
-            if c < len(r) and r[c] and r[c] not in parts:
-                parts.append(r[c])
+        for i, r in enumerate(rows[header_row:data_row]):
+            if c >= len(r):
+                continue
+            cell = (r[c] or "").strip()
+            if not cell or cell in parts:
+                continue
+            if i > 0 and (len(cell) > 8 or re.fullmatch(r"[\d.\-/:]+", cell)):
+                continue
+            parts.append(cell)
         out.append(" ".join(parts))
     return out

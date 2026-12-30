@@ -12,13 +12,35 @@ SOURCES: dict[str, dict] = {
         "city": "扬州",
         "name": "扬州市人力资源和社会保障局",
         "entry_urls": [
-            "https://rsj.yangzhou.gov.cn/",
-            "https://www.yangzhou.gov.cn/xwzx/tzgg/index.html",
-            "https://www.yangzhou.gov.cn/",
+            "https://hrss.yangzhou.gov.cn/yzrsks/sydwzp/index.html",
         ],
         "list_urls": [],
+        # 栏目页由 CMS 前端渲染（unitbuild.js），列表拿不到；改为登记可直达的公告页
+        "seed_urls": [
+            "https://hrss.yangzhou.gov.cn/ztzl/zlzp/art/2026/art_0d65dbf32bb14986a369835ddb5de750.html",
+            "https://hrss.yangzhou.gov.cn/ztzl/zlzp/art/2026/art_a23b16a3e01a493a91a83b39f69eb435.html",
+            "https://hrss.yangzhou.gov.cn/ztzl/zlzp/art/2026/art_606a054c02dd4e3fad55a136278b9e17.html",
+        ],
         "max_notices": 40,
-        "note": "事业单位招聘公告发布在扬州人社局「人事考试」/「事业单位招聘」栏目。",
+        "note": "域名是 hrss 不是 rsj（rsj 已无 DNS）；列表页 JS 渲染，只能按 seed_urls 直采公告详情。",
+    },
+    "盐城": {
+        "province": "江苏省",
+        "city": "盐城",
+        "name": "盐城市人力资源和社会保障局",
+        "entry_urls": [
+            "https://jsychrss.yancheng.gov.cn/",
+        ],
+        "list_urls": [
+            # 「通知公告」栏目：招聘公告与拟聘用公示都发在这里，无数字翻页
+            "https://jsychrss.yancheng.gov.cn/col/col3431/index.html",
+        ],
+        "max_notices": 80,
+        # 统一公开招聘公告发布时间早，不在栏目首页，单独登记
+        "seed_urls": [
+            "https://jsychrss.yancheng.gov.cn/art/2026/3/19/art_3431_4411072.html",
+        ],
+        "note": "统一公开招聘公告挂 xls 岗位表；rsj.yancheng.gov.cn 已不可用（502），正确域名是 jsychrss。",
     },
     "南京": {
         "province": "江苏省",

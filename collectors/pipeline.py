@@ -48,19 +48,28 @@ _METRIC_MARKS = ("成绩", "排名", "分数", "得分", "总分")
 
 
 def _match_score(text: str, kws: tuple[str, ...]) -> int:
-    """表头与关键词的匹配强度：完全相同 > 前缀 > 包含；带成绩/排名等口径词的降级。"""
-    penal = any(m in text for m in _METRIC_MARKS)
+    """表头与关键词的匹配强度：完全相同 > 前缀 > 包含；带成绩/排名等口径词的降级。
+
+    表头常带换行（「招聘\\n人数」「主管\\n部门」），比较前统一去掉空白；
+    同层级命中时关键词更长的优先，避免「地区代码」抢走「招聘岗位代码」。
+    """
+    t = re.sub(r"\s+", "", text or "")
+    penal = any(m in t for m in _METRIC_MARKS)
     best = 0
     for kw in kws:
-        if text == kw:
+        kw = re.sub(r"\s+", "", kw)
+        if t == kw:
             s = 4
-        elif text.startswith(kw):
+        elif t.startswith(kw):
             s = 3
-        elif kw in text:
+        elif kw in t:
             s = 2
         else:
             continue
-        best = max(best, 1 if penal else s)
+        s = s * 100 + min(len(kw), 20)
+        if penal:
+            s = 1
+        best = max(best, s)
     return best
 
 
@@ -77,6 +86,9 @@ def _map_columns(header: list[str], rules) -> dict[str, int]:
         if not t:
             continue
         for field, kws in rules:
+            # 岗位名称不能落到「岗位代码」列上，同理招聘单位不能落到「单位代码」列
+            if field in ("name", "unit") and "代码" in t:
+                continue
             s = _match_score(t, kws)
             if s > scores.get(field, 0):
                 scores[field] = s
@@ -95,6 +107,17 @@ def find_header(rows: list[list[str]], must=("单位", "岗位")) -> int | None:
         if ("单位" in joined or "主管部门" in joined) and \
                 ("人数" in joined or "岗位" in joined):
             return i
+    return None
+
+
+def sniff_kind(body: bytes) -> str | None:
+    """按文件头判断附件真实格式：PK→xlsx(zip)、D0CF→xls(OLE2)、%PDF→pdf。"""
+    if body[:2] == b"PK":
+        return "xlsx"
+    if body[:4] == b"\xd0\xcf\x11\xe0":
+        return "xls"
+    if body[:4] == b"%PDF":
+        return "pdf"
     return None
 
 
@@ -154,6 +177,7 @@ def table_to_positions(rows: list[list[str]], meta: dict) -> list[dict]:
         return []
     start = h + depth
     out = []
+    carry: dict[str, str] = {}
     for row in rows[start:]:
         def get(field):
             i = cols.get(field)
@@ -161,7 +185,12 @@ def table_to_positions(rows: list[list[str]], meta: dict) -> list[dict]:
                 return ""
             return (row[i] or "").strip()
 
-        unit = get("unit")
+        # 合并单元格在 xls 里只有首行有值，向下沿用主管部门/招聘单位，避免整行被丢
+        for field in ("dept", "unit"):
+            if get(field):
+                carry[field] = get(field)
+        dept = get("dept") or carry.get("dept", "")
+        unit = get("unit") or carry.get("unit", "")
         name = get("name")
         if not unit or not name or unit in ("合计", "总计") or name in ("合计", "小计"):
             continue
@@ -175,7 +204,7 @@ def table_to_positions(rows: list[list[str]], meta: dict) -> list[dict]:
             "province": meta["province"],
             "city": meta["city"],
             "year": meta["year"],
-            "dept": get("dept"),
+            "dept": dept,
             "unit": unit,
             "code": get("code") or None,
             "name": name,
@@ -368,6 +397,13 @@ def collect(city: str, year: int, force: bool = False) -> dict:
                 stats["errors"] += 1
                 log.append(f"入口抓取失败 {url}: {e}")
 
+        # 列表页由 JS 渲染、拿不到链接的站点：直接登记公告详情页，标题在详情页里取
+        seeds = [u for u in src.get("seed_urls", []) if u not in candidates]
+        for u in seeds:
+            candidates[u] = ""
+        if seeds:
+            log.append(f"使用 {len(seeds)} 条种子公告链接")
+
         # 栏目列表通常按 index_XXXX_N.html 分页，逐页往下直到 404 或该页没有新公告
         tpl = src.get("page_url_template")
         if tpl:
@@ -406,11 +442,17 @@ def collect(city: str, year: int, force: bool = False) -> dict:
                 log.append(f"详情抓取失败 {title[:30]}: {e}")
                 continue
             # 列表页锚文本常被截断（如「2026年淮安市事业单位统一公开...」），用详情页标题补判类型
-            if kind == "other":
+            if not title or kind == "other":
                 full_title = htmlparse.doc_title(html)
-                kind = normalize.detect_kind(full_title)
+                if not title:
+                    title = full_title or url.rsplit("/", 1)[-1]
+                    title_year = normalize.normalize_year(title)
+                    if title_year and title_year != year:
+                        log.append(f"跳过 {title_year} 年公告：{title[:30]}")
+                        continue
+                kind = normalize.detect_kind(full_title or title)
                 if kind != "other":
-                    log.append(f"按详情页标题识别为 {kind}：{full_title[:34]}")
+                    log.append(f"按详情页标题识别为 {kind}：{(full_title or title)[:34]}")
             if kind not in ("recruit", "hire_notice", "apply_stats"):
                 log.append(f"跳过非招聘类公告：{title[:30]}")
                 continue
@@ -451,7 +493,11 @@ def collect(city: str, year: int, force: bool = False) -> dict:
                     stats["errors"] += 1
                     log.append(f"附件失败 {att_name[:26]}: {e}")
                     continue
+                # 附件扩展名常不可靠（政务云下载链接以 download / jsp 结尾），按文件头判定真实格式
                 ext = att_url.lower().split("?")[0].rsplit(".", 1)[-1]
+                magic = sniff_kind(body)
+                if magic:
+                    ext = magic
                 reader = {"xlsx": xlsx.read_workbook, "xls": xls.read_workbook}.get(ext)
                 if reader is None:
                     stats["unsupported"] += 1
