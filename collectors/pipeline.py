@@ -9,7 +9,7 @@ from __future__ import annotations
 
 import re
 
-from collectors import fetcher, htmlparse, xlsx
+from collectors import fetcher, htmlparse, xls, xlsx
 from collectors.registry import get_source
 from core import db, normalize
 
@@ -44,18 +44,43 @@ HIRE_RULES: list[tuple[str, tuple[str, ...]]] = [
 ]
 
 
+_METRIC_MARKS = ("成绩", "排名", "分数", "得分", "总分")
+
+
+def _match_score(text: str, kws: tuple[str, ...]) -> int:
+    """表头与关键词的匹配强度：完全相同 > 前缀 > 包含；带成绩/排名等口径词的降级。"""
+    penal = any(m in text for m in _METRIC_MARKS)
+    best = 0
+    for kw in kws:
+        if text == kw:
+            s = 4
+        elif text.startswith(kw):
+            s = 3
+        elif kw in text:
+            s = 2
+        else:
+            continue
+        best = max(best, 1 if penal else s)
+    return best
+
+
 def _map_columns(header: list[str], rules) -> dict[str, int]:
+    """按匹配强度为每个字段挑列，同分保留最靠左的一列。
+
+    早期实现用「命中表头越长越优先」，会被「现工作单位」「单位考评成绩」
+    这类列抢走 unit，导致招聘单位被解析成成绩分数。
+    """
     mapping: dict[str, int] = {}
+    scores: dict[str, int] = {}
     for idx, text in enumerate(header):
         t = (text or "").strip()
         if not t:
             continue
         for field, kws in rules:
-            if any(k in t for k in kws):
-                prev = mapping.get(field)
-                if prev is None or len(header[prev]) < len(t):
-                    mapping[field] = idx
-                break
+            s = _match_score(t, kws)
+            if s > scores.get(field, 0):
+                scores[field] = s
+                mapping[field] = idx
     return mapping
 
 
@@ -384,11 +409,13 @@ def collect(city: str, year: int, force: bool = False) -> dict:
                     stats["errors"] += 1
                     log.append(f"附件失败 {att_name[:26]}: {e}")
                     continue
-                if not att_url.lower().endswith(".xlsx"):
+                ext = att_url.lower().split("?")[0].rsplit(".", 1)[-1]
+                reader = {"xlsx": xlsx.read_workbook, "xls": xls.read_workbook}.get(ext)
+                if reader is None:
                     stats["unsupported"] += 1
-                    log.append(f"附件 {att_name[:26]} 非 xlsx（{att_url.rsplit('.', 1)[-1]}），保留原始链接待解析")
+                    log.append(f"附件 {att_name[:26]} 非 xlsx/xls（{ext}），保留原始链接待解析")
                     continue
-                for _sheet, rows in xlsx.read_workbook(body):
+                for _sheet, rows in reader(body):
                     if kind == "recruit":
                         poss = table_to_positions(rows, file_meta)
                         if poss:
