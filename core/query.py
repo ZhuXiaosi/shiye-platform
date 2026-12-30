@@ -1,0 +1,309 @@
+"""检索、筛选、统计与详情查询。"""
+from __future__ import annotations
+
+from core import db, fill, normalize
+
+DEFAULT_CITY = "扬州"
+DEFAULT_YEAR = 2026
+
+
+def get_meta() -> dict:
+    conn = db.get_conn()
+    rows = conn.execute(
+        """SELECT province, city,
+                  GROUP_CONCAT(DISTINCT year) AS years,
+                  COUNT(*) AS n,
+                  MAX(fetched_at) AS fetched_at,
+                  GROUP_CONCAT(DISTINCT data_origin) AS origins
+           FROM positions GROUP BY province, city ORDER BY province, city"""
+    ).fetchall()
+    cities = []
+    provinces: dict[str, list] = {}
+    for r in rows:
+        years = sorted([int(y) for y in (r["years"] or "").split(",") if y], reverse=True)
+        item = {
+            "province": r["province"],
+            "city": r["city"],
+            "years": years,
+            "positions": r["n"],
+            "fetched_at": r["fetched_at"],
+            "origins": sorted((r["origins"] or "").split(",")),
+        }
+        cities.append(item)
+        provinces.setdefault(r["province"], []).append(item)
+
+    from collectors.registry import SOURCES
+    known = {(c["province"], c["city"]) for c in cities}
+    for s in SOURCES.values():
+        if (s["province"], s["city"]) not in known:
+            item = {
+                "province": s["province"],
+                "city": s["city"],
+                "years": [],
+                "positions": 0,
+                "fetched_at": None,
+                "origins": [],
+            }
+            cities.append(item)
+            provinces.setdefault(s["province"], []).append(item)
+
+    source_caps = [
+        {
+            "province": s["province"],
+            "city": s["city"],
+            "name": s["name"],
+            "entry_urls": s["entry_urls"][:1],
+            "enabled": s.get("enabled", True),
+            "has_data": (s["province"], s["city"]) in known,
+        }
+        for s in SOURCES.values()
+    ]
+
+    for items in provinces.values():
+        items.sort(key=lambda x: x["city"])
+
+    years = sorted({y for c in cities for y in c["years"]}, reverse=True)
+    return {
+        "provinces": [{"name": p, "cities": v} for p, v in provinces.items()],
+        "cities": cities,
+        "years": years or [DEFAULT_YEAR],
+        "sources": source_caps,
+        "defaults": {"city": DEFAULT_CITY, "year": DEFAULT_YEAR},
+        "filters": {
+            "education": normalize.EDU_ORDER + ["不限"],
+            "fresh": normalize.FRESH_OPTIONS,
+            "major": normalize.MAJOR_CATEGORIES + ["其他专业"],
+            "category": normalize.JOB_CATEGORIES,
+            "status": fill.STATUS_ORDER,
+        },
+    }
+
+
+def _load_scope(conn, province: str | None, city: str, year: int):
+    sql = "SELECT * FROM positions WHERE city=? AND year=?"
+    args: list = [city, year]
+    if province:
+        sql += " AND province=?"
+        args.append(province)
+    positions = [dict(r) for r in conn.execute(sql, args).fetchall()]
+    hires = [dict(r) for r in conn.execute(
+        "SELECT * FROM hires WHERE city=? AND year=?", (city, year)).fetchall()]
+    apps = [dict(r) for r in conn.execute(
+        "SELECT * FROM applications WHERE city=? AND year=?", (city, year)).fetchall()]
+    hire_notice_units = set()
+    for r in conn.execute(
+        """SELECT title FROM announcements
+           WHERE city=? AND year=? AND kind='hire_notice'""", (city, year)).fetchall():
+        hire_notice_units.add(r["title"])
+    return positions, hires, apps, bool(hire_notice_units)
+
+
+def _classify(positions: list[dict], hires: list[dict], apps: list[dict],
+              has_hire_notice: bool) -> list[dict]:
+    index = fill.build_hire_index(hires)
+    app_map = fill.build_app_map(apps)
+    out = []
+    for p in positions:
+        out.append(fill.apply_fill(p, index, has_hire_notice, app_map))
+    return out
+
+
+def _match_any(needle: list[str] | None, hay: str) -> bool:
+    if not needle:
+        return True
+    hay = hay or ""
+    return any(n and n in hay for n in needle)
+
+
+def _split_multi(v: str | None) -> list[str]:
+    return [x for x in (v or "").split("/") if x]
+
+
+EDU_RANK = {"不限": 0, "大专及以下": 1, "本科": 2, "硕士研究生": 3, "博士研究生": 4}
+STATUS_ALLOWED = {
+    "应届毕业生": ("应届限定", "不限应届"),
+    "非应届毕业生": ("不限应届", "仅社会人员"),
+}
+
+
+def search(params: dict) -> dict:
+    conn = db.get_conn()
+    city = (params.get("city") or DEFAULT_CITY).strip()
+    year = int(params.get("year") or DEFAULT_YEAR)
+    province = (params.get("province") or "").strip() or None
+    keyword = (params.get("keyword") or "").strip()
+
+    my_edu = (params.get("my_edu") or "").strip()
+    my_status = (params.get("my_status") or "").strip()
+    education = _as_list(params.get("education"))
+    fresh = _as_list(params.get("fresh"))
+    major = _as_list(params.get("major"))
+    category = _as_list(params.get("category"))
+    status = _as_list(params.get("status"))
+    origins = _as_list(params.get("origin"))
+    sort = params.get("sort") or "default"
+    page = max(int(params.get("page") or 1), 1)
+    page_size = min(max(int(params.get("page_size") or 20), 5), 200)
+
+    positions, hires, apps, has_hire_notice = _load_scope(conn, province, city, year)
+    rows = _classify(positions, hires, apps, has_hire_notice)
+
+    if keyword:
+        kw = keyword.lower()
+        rows = [r for r in rows if kw in (r.get("unit") or "").lower()
+                or kw in (r.get("name") or "").lower()
+                or kw in (r.get("major_req") or "").lower()
+                or kw in (r.get("code") or "").lower()
+                or kw in (r.get("dept") or "").lower()]
+
+    base_rows = rows  # 分面统计基数（仅受城市/年份/关键词影响）
+
+    # 报考条件自查：我的学历 / 我的身份（“我能报哪些”口径）
+    if my_edu:
+        limit = EDU_RANK.get(my_edu, 4)
+        rows = [r for r in rows if EDU_RANK.get(r.get("edu_level") or "不限", 0) <= limit]
+    if my_status in STATUS_ALLOWED:
+        allowed = STATUS_ALLOWED[my_status]
+        rows = [r for r in rows if (r.get("fresh_policy") or "不限应届") in allowed]
+
+    if education:
+        rows = [r for r in rows if _match_any(education, r.get("edu_level"))]
+    if fresh:
+        rows = [r for r in rows if _match_any(fresh, r.get("fresh_policy"))]
+    if major:
+        rows = [r for r in rows if _match_any(major, r.get("major_cat"))]
+    if category:
+        rows = [r for r in rows if _match_any(category, r.get("category"))]
+    if status:
+        rows = [r for r in rows if _match_any(status, r.get("fill_status"))]
+    if origins:
+        rows = [r for r in rows if _match_any(origins, r.get("data_origin"))]
+
+    if sort == "plan_desc":
+        rows.sort(key=lambda r: (-int(r.get("plan_count") or 0), r.get("unit") or ""))
+    elif sort == "fill_asc":
+        rows.sort(key=lambda r: (r.get("fill_rate") or 0, -(r.get("plan_count") or 0)))
+    elif sort == "fill_desc":
+        rows.sort(key=lambda r: (-(r.get("fill_rate") or 0), r.get("unit") or ""))
+    elif sort == "applied_desc":
+        rows.sort(key=lambda r: (-(r.get("applied_count") or 0), r.get("unit") or ""))
+    else:
+        order = {s: i for i, s in enumerate(fill.STATUS_ORDER)}
+        rows.sort(key=lambda r: (order.get(r.get("fill_status"), 9), r.get("unit") or "",
+                                 r.get("code") or ""))
+
+    total = len(rows)
+    start = (page - 1) * page_size
+    page_rows = rows[start:start + page_size]
+
+    plan_total = sum(int(r.get("plan_count") or 0) for r in rows)
+    hired_total = sum(int(r.get("hired_count") or 0) for r in rows)
+    status_counts = {s: 0 for s in fill.STATUS_ORDER}
+    for r in rows:
+        status_counts[r.get("fill_status")] = status_counts.get(r.get("fill_status"), 0) + 1
+    edu_counts: dict[str, int] = {}
+    memo_units = set()
+    for r in rows:
+        memo_units.add(r.get("unit"))
+        edu_counts[r.get("edu_level") or "不限"] = edu_counts.get(r.get("edu_level") or "不限", 0) + 1
+
+    stats = {
+        "positions": total,
+        "units": len(memo_units),
+        "plan_total": plan_total,
+        "hired_total": hired_total,
+        "filled_positions": status_counts.get("已招满", 0),
+        "fill_rate": round(hired_total / plan_total, 4) if plan_total else 0,
+        "position_fill_rate": round(status_counts.get("已招满", 0) / total, 4) if total else 0,
+        "status_breakdown": status_counts,
+        "edu_breakdown": edu_counts,
+        "has_hire_notice": has_hire_notice,
+    }
+
+    facets = {
+        "education": _count_facet(base_rows, "edu_level", normalize.EDU_ORDER),
+        "fresh": _count_facet(base_rows, "fresh_policy", normalize.FRESH_OPTIONS),
+        "major": _count_major_facet(base_rows),
+        "category": _count_facet(base_rows, "category", normalize.JOB_CATEGORIES),
+        "status": _count_facet(base_rows, "fill_status", fill.STATUS_ORDER),
+        "origin": _count_facet(base_rows, "data_origin", ["live", "demo"]),
+    }
+
+    fetched = [r.get("fetched_at") for r in page_rows if r.get("fetched_at")]
+    scope = db.scope_stats(conn, city, year)
+    return {
+        "query": {"city": city, "year": year, "province": province},
+        "total": total,
+        "page": page,
+        "page_size": page_size,
+        "pages": max((total + page_size - 1) // page_size, 1),
+        "rows": page_rows,
+        "stats": stats,
+        "facets": facets,
+        "scope": scope,
+        "fetched_at": max(fetched) if fetched else scope.get("fetched_at"),
+    }
+
+
+def _as_list(v) -> list[str]:
+    if not v:
+        return []
+    if isinstance(v, list):
+        return [str(x) for x in v if x]
+    return [x for x in str(v).split(",") if x]
+
+
+def _count_facet(rows: list[dict], field: str, order: list[str]) -> list[dict]:
+    counts: dict[str, int] = {}
+    for r in rows:
+        v = r.get(field) or "不限"
+        counts[v] = counts.get(v, 0) + 1
+    out = []
+    for k in order:
+        out.append({"value": k, "count": counts.get(k, 0)})
+    for k, v in counts.items():
+        if k not in order and k != "不限":
+            out.append({"value": k, "count": v})
+    return out
+
+
+def _count_major_facet(rows: list[dict]) -> list[dict]:
+    counts: dict[str, int] = {}
+    for r in rows:
+        cats = _split_multi(r.get("major_cat")) or ["其他专业"]
+        for c in cats:
+            counts[c] = counts.get(c, 0) + 1
+    out = []
+    for k in normalize.MAJOR_CATEGORIES + ["其他专业"]:
+        out.append({"value": k, "count": counts.get(k, 0)})
+    return out
+
+
+def position_detail(pid: int) -> dict | None:
+    conn = db.get_conn()
+    row = conn.execute("SELECT * FROM positions WHERE id=?", (pid,)).fetchone()
+    if not row:
+        return None
+    p = dict(row)
+    hires = [dict(h) for h in conn.execute(
+        "SELECT * FROM hires WHERE city=? AND year=? AND (position_code=? OR position_name=?)",
+        (p["city"], p["year"], p.get("code"), p.get("name"))).fetchall()]
+    apps = [dict(a) for a in conn.execute(
+        "SELECT * FROM applications WHERE city=? AND year=? AND (position_code=? OR position_name=?)",
+        (p["city"], p["year"], p.get("code"), p.get("name"))).fetchall()]
+    has_notice = bool(conn.execute(
+        "SELECT 1 FROM announcements WHERE city=? AND year=? AND kind='hire_notice' LIMIT 1",
+        (p["city"], p["year"])).fetchone())
+    enriched = _classify([p], hires, apps, has_notice)[0]
+
+    anns = [dict(a) for a in conn.execute(
+        """SELECT id, title, url, kind, published_at, data_origin, fetched_at, source_name
+           FROM announcements WHERE city=? AND year=? AND kind IN ('recruit','hire_notice')
+           ORDER BY published_at DESC LIMIT 12""",
+        (p["city"], p["year"])).fetchall()]
+    enriched["announcements"] = anns
+    enriched["unit_peers"] = [dict(x) for x in conn.execute(
+        """SELECT id, name, code, plan_count FROM positions
+           WHERE city=? AND year=? AND unit=? LIMIT 20""",
+        (p["city"], p["year"], p["unit"])).fetchall()]
+    return enriched

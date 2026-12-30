@@ -1,0 +1,172 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>编制通 · 事业单位招聘数据平台</title>
+<link rel="stylesheet" href="styles.css">
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect width='32' height='32' rx='6' fill='%23b23a2f'/><text x='16' y='23' font-size='19' text-anchor='middle' fill='%23fff8f5' font-family='serif'>编</text></svg>">
+</head>
+<body>
+<div class="loading-bar" id="loadingBar"></div>
+
+<header class="topbar">
+  <div class="brand">
+    <div class="seal">编</div>
+    <div>
+      <div class="brand-title">编制通</div>
+      <div class="brand-sub">Public Institution Recruitment Data</div>
+    </div>
+  </div>
+  <div class="topbar-spacer"></div>
+  <div class="topbar-meta">
+    <span><span class="dot"></span>数据缓存于本地 SQLite</span>
+    <span id="metaFetched">—</span>
+  </div>
+  <button class="btn btn-ghost" id="btnAbout">数据说明</button>
+  <button class="btn" id="btnCollect">采集 / 刷新</button>
+</header>
+
+<main>
+  <section class="query">
+    <div class="query-card">
+      <div class="field">
+        <label>省份</label>
+        <select class="select" id="selProvince"></select>
+      </div>
+      <div class="field">
+        <label>城市</label>
+        <select class="select" id="selCity"></select>
+      </div>
+      <div class="field">
+        <label>招聘年度</label>
+        <select class="select" id="selYear"></select>
+      </div>
+      <div class="query-divider"></div>
+      <div class="field">
+        <label>我的学历</label>
+        <select class="select" id="selMyEdu"></select>
+      </div>
+      <div class="field">
+        <label>我的身份</label>
+        <select class="select" id="selMyStatus"></select>
+      </div>
+      <div class="field" style="flex:1;min-width:180px">
+        <label>关键词</label>
+        <input class="input" id="inpKeyword" placeholder="单位 / 岗位 / 专业，如：计算机">
+      </div>
+      <button class="btn btn-primary" id="btnSearch" style="height:36px">检索岗位</button>
+      <div class="query-scope">
+        <b id="scopeTitle">—</b>
+        <span id="scopeSub">正在加载…</span>
+      </div>
+    </div>
+  </section>
+
+  <div class="layout">
+    <aside class="sidebar">
+      <div class="panel">
+        <div class="panel-head">
+          <span>筛选条件</span>
+          <button class="reset-link" id="btnReset">重置</button>
+        </div>
+        <div class="panel-body" id="facetPanel">
+          <div class="facet-group" data-facet="education">
+            <div class="facet-title">学历要求</div>
+            <div class="facet-items" id="facetEducation"></div>
+          </div>
+          <div class="facet-group" data-facet="major">
+            <div class="facet-title">专业大类</div>
+            <div class="facet-items" id="facetMajor"></div>
+          </div>
+          <div class="facet-group" data-facet="category">
+            <div class="facet-title">岗位类别</div>
+            <div class="facet-items" id="facetCategory"></div>
+          </div>
+          <div class="facet-group" data-facet="status">
+            <div class="facet-title">招满情况</div>
+            <div class="facet-items" id="facetStatus"></div>
+          </div>
+          <div class="facet-group" data-facet="origin">
+            <div class="facet-title">数据来源</div>
+            <div class="facet-items" id="facetOrigin"></div>
+          </div>
+        </div>
+      </div>
+    </aside>
+
+    <section class="content">
+      <div class="stats" id="stats"></div>
+
+      <div class="toolbar">
+        <div class="result-count">共 <b id="totalCount">0</b> 个岗位</div>
+        <div class="legend" id="legend">
+          <span class="chip-legend"><i style="background:var(--jade)"></i>已招满</span>
+          <span class="chip-legend"><i style="background:var(--amber)"></i>部分招满</span>
+          <span class="chip-legend"><i style="background:var(--vermilion)"></i>未招满</span>
+          <span class="chip-legend"><i style="background:var(--line-strong)"></i>待公示</span>
+        </div>
+        <div class="toolbar-spacer"></div>
+        <div id="demoBanner" style="display:none" class="banner-demo">当前结果包含演示数据，非实时公告原文</div>
+        <select class="select btn-sm" id="selSort" style="height:30px;min-width:126px">
+          <option value="default">按招满情况</option>
+          <option value="plan_desc">招聘人数最多</option>
+          <option value="fill_asc">招满率从低到高</option>
+          <option value="fill_desc">招满率从高到低</option>
+          <option value="applied_desc">报名人数最多</option>
+        </select>
+      </div>
+
+      <div class="table-wrap">
+        <table class="grid">
+          <thead>
+            <tr>
+              <th style="width:21%">招聘单位</th>
+              <th style="width:17%">岗位</th>
+              <th style="width:6%">类别</th>
+              <th class="num" style="width:7%">招聘人数</th>
+              <th style="width:11%">招满情况</th>
+              <th style="width:9%">学历要求</th>
+              <th style="width:13%">专业要求</th>
+              <th style="width:10%">身份要求</th>
+              <th class="num" style="width:6%">报名</th>
+            </tr>
+          </thead>
+          <tbody id="tableBody"></tbody>
+        </table>
+        <div id="emptyState" style="display:none"></div>
+        <div class="table-foot" id="tableFoot"></div>
+      </div>
+
+      <div class="pagination" id="pagination"></div>
+    </section>
+  </div>
+</main>
+
+<div class="drawer-mask" id="drawerMask"></div>
+<aside class="drawer" id="drawer">
+  <div class="drawer-head">
+    <div>
+      <h2 id="dTitle">岗位详情</h2>
+      <div class="sub" id="dSub"></div>
+    </div>
+    <button class="drawer-close" id="dClose">×</button>
+  </div>
+  <div class="drawer-body" id="dBody"></div>
+</aside>
+
+<div class="modal-mask" id="modalMask">
+  <div class="modal">
+    <div class="modal-head">
+      <h3 id="mTitle">采集数据</h3>
+      <button class="drawer-close" id="mClose" style="margin-left:auto">×</button>
+    </div>
+    <div class="modal-body" id="mBody"></div>
+  </div>
+</div>
+
+<div class="toast" id="toast"></div>
+
+<script src="app.js"></script>
+</body>
+</html>

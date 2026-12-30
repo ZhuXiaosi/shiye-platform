@@ -1,0 +1,15 @@
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+
+# 运行期数据：原始网页与附件的抓取缓存（可重新采集生成）
+data/raw/
+
+# 静态站点构建产物
+build/
+
+# 日志与系统文件
+*.log
+.DS_Store
