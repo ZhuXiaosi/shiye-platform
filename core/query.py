@@ -226,7 +226,7 @@ def search(params: dict) -> dict:
         "major": _count_major_facet(base_rows),
         "category": _count_facet(base_rows, "category", normalize.JOB_CATEGORIES),
         "status": _count_facet(base_rows, "fill_status", fill.STATUS_ORDER),
-        "origin": _count_facet(base_rows, "data_origin", ["live", "demo"]),
+        "origin": _count_facet(base_rows, "data_origin", ["live"]),
     }
 
     fetched = [r.get("fetched_at") for r in page_rows if r.get("fetched_at")]

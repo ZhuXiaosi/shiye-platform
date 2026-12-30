@@ -12,7 +12,6 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from collectors import pipeline
 from collectors.registry import list_sources
 from core import db, query
-from seed import demo_data
 
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 WEB_DIR = os.path.join(BASE_DIR, "web")
@@ -125,7 +124,7 @@ class Handler(BaseHTTPRequestHandler):
                     _collect_lock.release()
                 return self._json(result)
             if parsed.path == "/api/seed":
-                return self._json(demo_data.seed(force=bool(payload.get("force"))))
+                return self._error("演示数据已停用，请使用「采集 / 刷新」抓取真实公告", 410)
             return self._error("接口不存在", 404)
         except Exception as e:
             traceback.print_exc()
@@ -154,11 +153,6 @@ class Handler(BaseHTTPRequestHandler):
 
 def bootstrap():
     db.init_db()
-    conn = db.get_conn()
-    n = conn.execute("SELECT COUNT(*) AS n FROM positions").fetchone()["n"]
-    if n == 0:
-        stats = demo_data.seed()
-        print(f"[bootstrap] 已写入演示数据集：{stats}")
 
 
 def main():

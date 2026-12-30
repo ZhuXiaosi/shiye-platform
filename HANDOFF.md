@@ -5,7 +5,8 @@
 ## 1. 现状一句话
 
 纯 Python 3 标准库 + SQLite 的单体应用：`server.py` 提供检索 API 并托管前端，`tools/build_static.py`
-把库导出成静态快照，已发布到 `traesite.cn`。数据中只有 **南京 2027 是真实采集**，其余是内置演示数据。
+把库导出成静态快照，已发布到 `traesite.cn`。库里**只有真实采集数据**（演示数据已全部移除，也不再自动灌入），
+当前仅有南京一个城市有数据。
 
 ## 2. 快速上手
 
@@ -21,8 +22,8 @@ curl -s "http://127.0.0.1:8000/api/search?city=%E6%89%AC%E5%B7%9E&year=2026&page
 python3 tools/build_static.py
 ```
 
-首次启动若 `positions` 为空，`bootstrap()` 会自动灌演示数据（`server.py:155-161`）；
-也可 `POST /api/seed {"force":true}` 强制重灌。没有测试套件，验证靠上面的冒烟命令。
+`bootstrap()` 只建库，不再写入任何演示数据；`/api/seed` 已停用（返回 410）。
+没有测试套件，验证靠上面的冒烟命令。
 
 ## 3. 代码地图
 
@@ -37,14 +38,13 @@ python3 tools/build_static.py
 | `collectors/fetcher.py` | 抓取 + 按 URL 哈希落盘缓存（`data/raw`，TTL 24h）、gzip、防爬识别 | `fetch` 61-114；防爬标记 25 |
 | `collectors/registry.py` | 城市数据源注册表（新增城市只改这里） | `SOURCES` 9-90 |
 | `collectors/htmlparse.py` / `xlsx.py` / `xls.py` | 轻量 HTML 表格/链接/附件解析；zipfile 手写 xlsx 读取 + 合并表头；OLE2/BIFF8 手写 xls 读取 | `xlsx.read_workbook`、`xls.read_workbook`、`merged_header` |
-| `seed/demo_data.py` | 演示数据集（结构仿江苏事业单位，非真实原文） | 数据表 25 起 |
 | `web/*` | 单页前端（原生 JS，无框架）：省份/城市/年度、条件自查、分面筛选、详情抽屉、采集弹窗 | `staticSearch` `app.js:41-148`、`renderDrawer` 620-712、`showAbout` 725-747 |
 | `tools/build_static.py` | 导出 `data.json` + 注入 `window.STATIC_MODE` | `export` 28-65；`build` 68-102 |
 
 ## 4. 数据模型与口径
 
 表：`announcements` / `positions` / `hires` / `applications` / `collect_jobs`。
-`data_origin` 只有 `live` / `demo` 两值，前端据此显示「正式采集 / 演示数据」标记。
+`data_origin` 目前只剩 `live`（`demo` 已全部清除，前端保留该分支但不再触发）。
 
 招满口径（`core/fill.py`，公式在详情抽屉里原样展示）：
 
@@ -67,15 +67,13 @@ python3 tools/build_static.py
 
 | 城市 | 年度 | 来源 | 岗位 | 计划人数 | 拟聘 | 备注 |
 |---|---|---|---|---|---|---|
-| 南京 | 2027 | live | 313 | 678 | 0 | 真实岗位；2027 拟聘公示尚未发布（12-30 核实），故全部落「待公示」 |
-| 南京 | 2026 | demo | 12 | 27 | 23 demo + 22 live | 4 份真实拟聘公示（12-22~12-28）、1 条 live 招聘公告 |
-| 扬州 | 2026 | demo | 48 | 73 | 63 demo | 采集任务 #4 `failed` |
-| 扬州 | 2025 | demo | 15 | 18 | 16 demo | |
-| 淮安 | 2026 | demo | 8 | 12 | 0 | |
+| 南京 | 2027 | live | 313 | 678 | 0 | 唯一有数据的城市；2027 拟聘公示尚未发布（12-30 核实），故全部落「待公示」 |
+| 南京 | 2026 | live | 0 | 0 | 22 | 只有 4 份真实拟聘公示（12-22~12-28），该年度岗位表未采集 |
+| 扬州 / 淮安 / 常州 / 南通 / 苏州 / 泰州 | — | — | 0 | 0 | 0 | 未采集成功，界面显示空结果 |
 
-合计 396 岗位、808 计划人数、124 条拟聘（22 live + 102 demo）、83 条报名统计。
-`collect_jobs` 现存 4 条：南京 2026 抓到 3 条拟聘、南京 2027 抓到 313 岗位、扬州 2026 失败（errors=1）。
-2026-12-30 的拟聘重解析是定向脚本，未走采集任务，任务表因此没有新增记录。
+合计 313 岗位、678 计划人数、22 条拟聘、0 条报名统计。演示数据已于 2026-12-30 全部删除，且不再自动灌入。
+`collect_jobs` 现存 4 条历史任务：南京 2026 抓到 3 条拟聘、南京 2027 抓到 313 岗位、扬州 2026 失败（errors=1）；
+拟聘重解析与清理是定向脚本，未走采集任务，任务表因此没有新增记录。
 
 ## 6. 部署
 
@@ -131,11 +129,14 @@ sh "$TRAE_DEPLOY" deployments create --site-id 37sszj867075g654p1l \
 
 - **不引第三方依赖**，只用标准库；前端不引框架/CDN。
 - 中文注释与文案；姓名一律经 `normalize.mask_name` 脱敏，不存考生敏感信息。
-- 演示数据必须带 `data_origin='demo'` 且前端明示；某城市采集到真实岗位后自动清除该城市同年 demo
-  （`pipeline.py:436-440`）。
+- **不放演示数据**：库里只允许真实采集数据（`data_origin='live'`），没有数据的城市就显示空结果；
+  `seed/demo_data.py` 已删除，`bootstrap()` 不再灌数据，`/api/seed` 返回 410。
 - 提交信息沿用现有风格：`feat:` / `fix:` + 中文描述。
 
 ## 10. 变更记录
+
+- 2026-12-30　移除全部演示数据（`positions` 396→313，`hires` 124→22，`applications` 83→0，
+  `announcements` 13→6），删除 `seed/demo_data.py`，停用自动灌数；前端「数据说明」与静态站采集说明同步改写。
 
 - 2026-12-30　`pipeline._map_columns` 改为按匹配强度打分（完全相同 > 前缀 > 包含；带「成绩/排名/分数」的列降级），
   修掉「招聘单位」被 `现工作单位`、`单位考评成绩` 抢占、单位被解析成 `74.4` 的问题。
