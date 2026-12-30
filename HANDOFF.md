@@ -1,0 +1,126 @@
+# HANDOFF · 编制通（事业单位招聘数据平台）
+
+> 新会话读这一份即可续接，不需要重新摸排。最后核对：2026-12-30。
+
+## 1. 现状一句话
+
+纯 Python 3 标准库 + SQLite 的单体应用：`server.py` 提供检索 API 并托管前端，`tools/build_static.py`
+把库导出成静态快照，已发布到 `traesite.cn`。数据中只有 **南京 2027 是真实采集**，其余是内置演示数据。
+
+## 2. 快速上手
+
+```bash
+# 启动服务（默认 8000；PORT 可覆盖；QUIET=1 关闭访问日志）
+python3 server.py
+
+# 冒烟
+curl -s "http://127.0.0.1:8000/api/meta" | head -c 400
+curl -s "http://127.0.0.1:8000/api/search?city=%E6%89%AC%E5%B7%9E&year=2026&page_size=2"
+
+# 导出静态快照 → build/public/{index.html,styles.css,app.js,data.json}
+python3 tools/build_static.py
+```
+
+首次启动若 `positions` 为空，`bootstrap()` 会自动灌演示数据（`server.py:155-161`）；
+也可 `POST /api/seed {"force":true}` 强制重灌。没有测试套件，验证靠上面的冒烟命令。
+
+## 3. 代码地图
+
+| 文件 | 职责 | 关键位置 |
+|---|---|---|
+| `server.py` | HTTP 服务、路由、静态托管、采集锁 | 路由 `do_GET` 57-104 / `do_POST` 106-132；中文查询串乱码修复 `_repair_query` 24-32；静态兜底回 `index.html` 135-152 |
+| `core/db.py` | 建表与连接（每线程复用）、任务表读写 | `SCHEMA` 20-117；`scope_stats` 202-224 |
+| `core/query.py` | 检索/筛选/分面/排序/详情 | `get_meta` 10-79；`search` 129-245；`position_detail` 282-309 |
+| `core/fill.py` | **招满计算引擎**（口径唯一来源） | `unit_key`/`_norm_code` 22-31；`match_hires` 51-71；`apply_fill` 74-123 |
+| `core/normalize.py` | 学历/应届/专业大类/岗位类别归一化、姓名脱敏 | `MAJOR_RULES` 12-31；`edu_level` 46-53；`detect_kind` 112-120 |
+| `collectors/pipeline.py` | 采集管线：入口页→公告详情→附件 xlsx→入库 | 表头规则 `FIELD_RULES`/`HIRE_RULES` 16-44；`find_header` 62-73；`table_to_*` 107-247；`collect` 301-453；`probe` 456-469 |
+| `collectors/fetcher.py` | 抓取 + 按 URL 哈希落盘缓存（`data/raw`，TTL 24h）、gzip、防爬识别 | `fetch` 61-114；防爬标记 25 |
+| `collectors/registry.py` | 城市数据源注册表（新增城市只改这里） | `SOURCES` 9-90 |
+| `collectors/htmlparse.py` / `xlsx.py` | 轻量 HTML 表格/链接/附件解析；zipfile 手写 xlsx 读取 + 合并表头 | `xlsx.read_workbook`、`merged_header` |
+| `seed/demo_data.py` | 演示数据集（结构仿江苏事业单位，非真实原文） | 数据表 25 起 |
+| `web/*` | 单页前端（原生 JS，无框架）：省份/城市/年度、条件自查、分面筛选、详情抽屉、采集弹窗 | `staticSearch` `app.js:41-148`、`renderDrawer` 620-712、`showAbout` 725-747 |
+| `tools/build_static.py` | 导出 `data.json` + 注入 `window.STATIC_MODE` | `export` 28-65；`build` 68-102 |
+
+## 4. 数据模型与口径
+
+表：`announcements` / `positions` / `hires` / `applications` / `collect_jobs`。
+`data_origin` 只有 `live` / `demo` 两值，前端据此显示「正式采集 / 演示数据」标记。
+
+招满口径（`core/fill.py`，公式在详情抽屉里原样展示）：
+
+```text
+缺口   = 招聘人数 - 实际拟聘人数
+招满率 = 实际拟聘人数 / 招聘人数
+已招满   hired >= plan
+部分招满 0 < hired < plan
+未招满   hired = 0 且该单位当年有「拟聘用公示」
+待公示   hired = 0 且没有拟聘用公示
+```
+
+拟聘按「单位 + 岗位代码」匹配，代码缺失退化为「单位 + 岗位名称」，单位名带后缀做互包含兜底。
+「我的学历 / 我的身份」用**可报口径**：本科包含要求大专及以下的岗位；非应届包含「不限应届 + 仅社会人员」。
+
+## 5. 数据现状（2026-12-30 核对）
+
+| 城市 | 年度 | 来源 | 岗位 | 计划人数 | 拟聘 | 备注 |
+|---|---|---|---|---|---|---|
+| 南京 | 2027 | live | 313 | 678 | 0 | 唯一真实数据；`hires=0` 所以全部落「待公示」 |
+| 南京 | 2026 | demo | 12 | 27 | 23 demo + 3 live | 另有 3 条 live 拟聘公示、1 条 live 招聘公告 |
+| 扬州 | 2026 | demo | 48 | 73 | 63 demo | 采集任务 #4 `failed` |
+| 扬州 | 2025 | demo | 15 | 18 | 16 demo | |
+| 淮安 | 2026 | demo | 8 | 12 | 0 | |
+
+合计 396 岗位、808 计划人数、105 条拟聘、83 条报名统计。
+`collect_jobs` 现存 4 条：南京 2026 抓到 3 条拟聘、南京 2027 抓到 313 岗位、扬州 2026 失败（errors=1）。
+
+## 6. 部署
+
+- 站点 ID：`37sszj867075g654p1l`，访问地址 `https://37sszj867075g654p1l.traesite.cn`
+- 类型 **StaticWeb**，当前版本指向 deployment `dep_6b3449a04577c6c5f7c2a741`，assets 486,189 字节
+  （与本地 `build/public` 字节数一致，线上就是当前代码的快照）
+- 源目录：部署记录里写的是 `/workspace/shiye-platform`，现在仓库根在 `/workspace` —— 重新部署以当前目录为准
+- 发布步骤：`python3 tools/build_static.py` 后，用 deployment 插件 CLI 上传 `build/public`：
+
+```bash
+TRAE_DEPLOY=/data/user/plugins/trae-remote-official/deployment/0.0.59/skills/deployment/scripts/trae-deploy
+sh "$TRAE_DEPLOY" deployments create --site-id 37sszj867075g654p1l \
+  --title "<标题>" --description "<改动说明>" --type static-web \
+  --source-dir build/public --execution-config <内容为 {} 的临时文件> --app-tags <tag>
+```
+
+操作前先读插件 `skills/deployment/references/static-web.md`（`--execution-config` 要求写 `{}`；
+上传前会生成 `manifest.json`，不要手工创建）。
+
+## 7. 已知坑（按优先级）
+
+1. **真实数据缺拟聘名单**：南京 2027 有 313 个 live 岗位但 `hires=0`，招满分析在真实数据上等于失效。
+   需要补采各批《拟聘用人员名单公示》，或退一步用报名/核减公告做兜底判定。
+2. **检索逻辑三处重复**：服务端 `core/query.py:129-245`、前端静态模式 `web/app.js:41-148`、
+   导出侧 `tools/build_static.py`。改筛选/排序/分面必须同步，否则线上快照与本地 API 口径漂移
+   （目前 `build_static` 只导出全量，过滤全在前端做）。
+3. **部分域名在部署网络不可达**：扬州 `rsj.yangzhou.gov.cn`、苏州、泰州（见 `registry.py` 的 note），
+   `fetch` 抛 `FetchError`，任务直接 `failed`。需要备用入口或换网络重试。
+4. **`data/app.db` 直接入库**：二进制文件进 git，多人协作易冲突；WAL 文件未跟踪。
+   `data/raw/`、`build/` 已忽略。
+5. **`shiye-platform-source.zip` 也在仓库里**，与源码重复，可删。
+6. **静态站点不支持在线采集**：`staticApi` 会拒绝 `/api/collect`、`/api/probe`，这是设计如此，
+   不要当成 bug 修。
+7. 采集是同步阻塞 + 全局锁（`_collect_lock`），长任务会占住一个线程，前端只能等返回。
+
+## 8. 待办候选
+
+- 南京 2027 拟聘公示采集（解决第 7.1 条，优先级最高）
+- 扬州重试 / 备用入口 / 镜像源，让至少一城有 live 数据
+- 扩充 `registry.py` 到更多设区市，验证解析规则泛化
+- 跨年对比、单位维度聚合（招满情况按单位、按主管部门）
+- 详情深链（hash 路由，便于分享单个岗位）+ 结果 CSV 导出
+- 提交流程脚本化：`build_static` + `deployments create` 一条命令
+- 下沉一份共享筛选规则（导出 JSON 或生成 JS），消除三处漂移
+
+## 9. 约定
+
+- **不引第三方依赖**，只用标准库；前端不引框架/CDN。
+- 中文注释与文案；姓名一律经 `normalize.mask_name` 脱敏，不存考生敏感信息。
+- 演示数据必须带 `data_origin='demo'` 且前端明示；某城市采集到真实岗位后自动清除该城市同年 demo
+  （`pipeline.py:436-440`）。
+- 提交信息沿用现有风格：`feat:` / `fix:` + 中文描述。
