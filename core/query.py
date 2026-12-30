@@ -90,21 +90,30 @@ def _load_scope(conn, province: str | None, city: str, year: int):
         "SELECT * FROM hires WHERE city=? AND year=?", (city, year)).fetchall()]
     apps = [dict(r) for r in conn.execute(
         "SELECT * FROM applications WHERE city=? AND year=?", (city, year)).fetchall()]
-    hire_notice_units = set()
-    for r in conn.execute(
+    hire_titles = [r["title"] for r in conn.execute(
         """SELECT title FROM announcements
-           WHERE city=? AND year=? AND kind='hire_notice'""", (city, year)).fetchall():
-        hire_notice_units.add(r["title"])
-    return positions, hires, apps, bool(hire_notice_units)
+           WHERE city=? AND year=? AND kind='hire_notice'""", (city, year)).fetchall()]
+    return positions, hires, apps, hire_titles
 
 
 def _classify(positions: list[dict], hires: list[dict], apps: list[dict],
-              has_hire_notice: bool) -> list[dict]:
+              hire_titles: list[str]) -> list[dict]:
+    """按「该单位是否已公示」判定招满状态，而不是整座城市有公示就算。
+
+    已公示的证据有两种：存在属于该单位的拟聘记录，或拟聘用公示标题里出现了该单位名。
+    两者都没有时保持「待公示」，避免把没发过公示的单位误判成「未招满」。
+    """
     index = fill.build_hire_index(hires)
     app_map = fill.build_app_map(apps)
+    notified = {fill.unit_key(h.get("unit")) for h in hires if h.get("unit")}
+    titles = "\n".join(hire_titles or [])
     out = []
     for p in positions:
-        out.append(fill.apply_fill(p, index, has_hire_notice, app_map))
+        uk = fill.unit_key(p.get("unit"))
+        dk = fill.unit_key(p.get("dept"))
+        unit_noticed = (bool(uk) and (uk in notified or uk in titles)) or \
+            (bool(dk) and dk in titles)
+        out.append(fill.apply_fill(p, index, unit_noticed, app_map))
     return out
 
 
@@ -145,8 +154,8 @@ def search(params: dict) -> dict:
     page = max(int(params.get("page") or 1), 1)
     page_size = min(max(int(params.get("page_size") or 20), 5), 200)
 
-    positions, hires, apps, has_hire_notice = _load_scope(conn, province, city, year)
-    rows = _classify(positions, hires, apps, has_hire_notice)
+    positions, hires, apps, hire_titles = _load_scope(conn, province, city, year)
+    rows = _classify(positions, hires, apps, hire_titles)
 
     if keyword:
         kw = keyword.lower()
@@ -217,7 +226,7 @@ def search(params: dict) -> dict:
         "position_fill_rate": round(status_counts.get("已招满", 0) / total, 4) if total else 0,
         "status_breakdown": status_counts,
         "edu_breakdown": edu_counts,
-        "has_hire_notice": has_hire_notice,
+        "has_hire_notice": bool(hire_titles),
     }
 
     facets = {
@@ -291,10 +300,10 @@ def position_detail(pid: int) -> dict | None:
     apps = [dict(a) for a in conn.execute(
         "SELECT * FROM applications WHERE city=? AND year=? AND (position_code=? OR position_name=?)",
         (p["city"], p["year"], p.get("code"), p.get("name"))).fetchall()]
-    has_notice = bool(conn.execute(
-        "SELECT 1 FROM announcements WHERE city=? AND year=? AND kind='hire_notice' LIMIT 1",
-        (p["city"], p["year"])).fetchone())
-    enriched = _classify([p], hires, apps, has_notice)[0]
+    hire_titles = [r["title"] for r in conn.execute(
+        "SELECT title FROM announcements WHERE city=? AND year=? AND kind='hire_notice'",
+        (p["city"], p["year"])).fetchall()]
+    enriched = _classify([p], hires, apps, hire_titles)[0]
 
     anns = [dict(a) for a in conn.execute(
         """SELECT id, title, url, kind, published_at, data_origin, fetched_at, source_name

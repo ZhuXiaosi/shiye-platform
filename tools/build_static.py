@@ -36,8 +36,8 @@ def export() -> dict:
     positions = []
     for row in scopes:
         city, year = row["city"], row["year"]
-        cols, hires, apps, has_notice = query._load_scope(conn, None, city, year)
-        for p in query._classify(cols, hires, apps, has_notice):
+        cols, hires, apps, hire_titles = query._load_scope(conn, None, city, year)
+        for p in query._classify(cols, hires, apps, hire_titles):
             p.pop("formula", None)
             p.pop("has_hire_notice", None)
             positions.append(p)

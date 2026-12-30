@@ -5,8 +5,11 @@
     招满率 = 实际拟聘人数 / 招聘人数
     已招满   : 拟聘人数 >= 招聘人数
     部分招满 : 0 < 拟聘人数 < 招聘人数
-    未招满   : 已有拟聘用公示，但该岗位拟聘人数为 0（岗位取消/无人录用）
+    未招满   : 该单位已发布拟聘用公示，但该岗位拟聘人数为 0（岗位取消/无人录用）
     待公示   : 该单位当年尚未发布拟聘用公示，无法判定
+
+「该单位是否已公示」由 `core/query._classify` 判定：存在该单位的拟聘记录，
+或拟聘用公示标题里出现该单位名，才算已公示；否则一律「待公示」。
 
 拟聘数据来自各市人社局发布的《拟聘用人员名单公示》，按「单位 + 岗位代码」匹配，
 岗位代码缺失时退化为「单位 + 岗位名称」匹配。
@@ -71,7 +74,7 @@ def match_hires(position: dict, index: dict) -> list[dict]:
     return []
 
 
-def apply_fill(position: dict, index: dict, has_hire_notice: bool,
+def apply_fill(position: dict, index: dict, unit_has_notice: bool,
                app_map: dict) -> dict:
     plan = int(position.get("plan_count") or 0)
     hits = match_hires(position, index)
@@ -84,7 +87,7 @@ def apply_fill(position: dict, index: dict, has_hire_notice: bool,
         status = "已招满"
     elif hired > 0:
         status = "部分招满"
-    elif has_hire_notice:
+    elif unit_has_notice:
         status = "未招满"
     else:
         status = "待公示"
@@ -116,7 +119,7 @@ def apply_fill(position: dict, index: dict, has_hire_notice: bool,
             for h in hits
         ],
         "formula": f"{plan} - {hired} = {gap}",
-        "has_hire_notice": has_hire_notice,
+        "has_hire_notice": unit_has_notice,
     })
     if applied:
         position["competition_ratio"] = round(applied / plan, 2)
