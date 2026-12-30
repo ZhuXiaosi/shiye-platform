@@ -76,7 +76,7 @@ python3 tools/build_static.py
 | 南通 | 2026 | live | 19 | 25 | 25 | 0 | 「选聘」口径：岗位表其实是 xlsx（下载链接无扩展名），补齐「选聘单位 / 选聘计划」关键词后 19 岗 / 25 人 |
 | 常州 | 2026 | live | 54 | 63 | 12 | 0 | 人事考试网只有报名/成绩入口，公告本体在 rsj 的 `class/IQCNPLQO` 招聘公告公示栏目 |
 | 苏州 | 2026 | live | 131 | 163 | 72 | 30 | 正确域名 `hrss.suzhou.gov.cn`（rsj 子域 502）；栏目按 `list_N.shtml` 翻页，首页是 `list.shtml`、第 1 页从 `list_2` 开始 |
-| 泰州 | — | — | 0 | 0 | — | 0 | 人社局站内只有新闻/公示公告（内容是欠薪承诺），招聘公告在人事考试网但域名 502；本站 https 间歇 SSL EOF |
+| 泰州 | 2026 | live | 0 | 0 | — | 0 | 公告在专题栏目 `ztzl/tzs2026nszsydwgkzp`（市直 56 人 / 另一批 31 人），已配 `seed_urls`；抓取时站点整体 502（疑似限流），稍后重跑即可入库 |
 
 合计 1704 岗位、2273 计划人数、537 条拟聘、0 条报名统计。演示数据已于 2026-12-30 全部删除，且不再自动灌入。
 采集入口已改为「入口页 + 栏目翻页」（南京 18 条候选，之前只有 5 条）；`collect_jobs` 记录会随每次采集新增。
@@ -159,7 +159,6 @@ sh "$TRAE_DEPLOY" deployments create --site-id 37sszj867075g654p1l \
 - 泰州换网络重试（人事考试网 tzrsks 502、rsj 的 CMS 接口 https 频繁 SSL EOF），或改从泰州市政府网/微信公众号找公告
 - 2027 拟聘公示上线后重采（当前不存在，见 7.1；栏目翻页与 `list_api` 已能自动发现，重跑采集即可）
 - 跨年对比、单位维度聚合（招满情况按单位、按主管部门）
-- 详情深链（hash 路由，便于分享单个岗位）+ 结果 CSV 导出
 - 提交流程脚本化：`build_static` + `deployments create` 一条命令
 
 ## 9. 约定
@@ -174,6 +173,11 @@ sh "$TRAE_DEPLOY" deployments create --site-id 37sszj867075g654p1l \
   改 rules 即可，服务端检索与静态站同时生效。
 
 ## 10. 变更记录
+
+- 2026-12-30　新增 CSV 导出与详情深链：`/api/export` 复用 `query.search(all=1)` 按当前筛选导出全量，
+  列定义在 `core/rules.CSV_COLUMNS`（随 `meta.rules.csv_columns` 下发），静态站由前端用同一份列生成并 Blob 下载；
+  详情抽屉打开时写 `#p=<id>`、关闭时清除，刷新或分享可直接定位岗位。`fetcher` 增加 https 失败自动降级 http
+  （泰州、苏州都遇到 SSL EOF）。泰州已定位专题栏目并配好 seed，但抓取时站点整体 502，待重跑。
 
 - 2026-12-30　下沉筛选口径：新增 `core/rules.py` 作为学历档位、我的身份容许值、招满状态顺序、
   排序项与分面顺序的唯一来源，随 `meta.rules` 导出；`core/query.py` 与 `web/app.js` 都改为引用它，

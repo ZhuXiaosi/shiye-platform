@@ -47,7 +47,8 @@
     const province = (q.province || "").trim();
     const keyword = (q.keyword || "").trim().toLowerCase();
     const page = Math.max(Number(q.page || 1), 1);
-    const pageSize = Math.min(Math.max(Number(q.page_size || 20), 5), 200);
+    // 导出时 q.all 让分页失效，直接返回全量
+    const pageSize = q.all ? 1e6 : Math.min(Math.max(Number(q.page_size || 20), 5), 200);
 
     let rows = D.positions.filter((p) => p.city === city && p.year === year &&
       (!province || p.province === province));
@@ -269,6 +270,9 @@
     fillConditionSelects();
     bindEvents();
     await search();
+    // 支持 #p=<id> 深链：刷新/分享后直接打开该岗位详情
+    const deep = location.hash.match(/^#p=(\d+)$/);
+    if (deep) openDrawer(Number(deep[1]));
   }
 
   function fillProvinceSelect() {
@@ -384,6 +388,12 @@
       search();
     });
     $("btnAbout").addEventListener("click", showAbout);
+    $("btnExport").addEventListener("click", exportCsv);
+    window.addEventListener("hashchange", () => {
+      const m = location.hash.match(/^#p=(\d+)$/);
+      if (m) openDrawer(Number(m[1]));
+      else closeDrawer();
+    });
     $("btnCollect").addEventListener("click", showCollect);
     $("dClose").addEventListener("click", closeDrawer);
     $("drawerMask").addEventListener("click", closeDrawer);
@@ -419,8 +429,7 @@
   }
 
   /* ---------------- 检索 ---------------- */
-  async function search() {
-    loading(true);
+  function buildParams() {
     const params = {
       city: state.city,
       year: state.year,
@@ -437,6 +446,12 @@
     if (state.category.length) params.category = state.category.join(",");
     if (state.status.length) params.status = state.status.join(",");
     if (state.origin.length) params.origin = state.origin.join(",");
+    return params;
+  }
+
+  async function search() {
+    loading(true);
+    const params = buildParams();
 
     try {
       const data = await api("/api/search", params);
@@ -447,6 +462,39 @@
     } finally {
       loading(false);
     }
+  }
+
+  /* ---------------- 导出 CSV ---------------- */
+  function csvCell(v) {
+    const s = String(v == null ? "" : v);
+    return /[",\n\r]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s;
+  }
+
+  function downloadCsv(text, name) {
+    const blob = new Blob(["\ufeff" + text], { type: "text/csv;charset=utf-8" });
+    const a = document.createElement("a");
+    a.href = URL.createObjectURL(blob);
+    a.download = name;
+    document.body.appendChild(a);
+    a.click();
+    setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 0);
+  }
+
+  function exportCsv() {
+    const params = buildParams();
+    delete params.page;
+    delete params.page_size;
+    if (!STATIC) {
+      window.location.href = "/api/export?" + new URLSearchParams(params).toString();
+      return;
+    }
+    const cols = RULES().csv_columns || [];
+    if (!cols.length) return toast("导出列未配置", "error");
+    const res = staticSearch(Object.assign({}, params, { all: 1 }));
+    const lines = [cols.map((c) => csvCell(c.label)).join(",")];
+    res.rows.forEach((r) => lines.push(cols.map((c) => csvCell(r[c.key])).join(",")));
+    downloadCsv(lines.join("\r\n"), `${params.city}${params.year}年岗位_${res.rows.length}条.csv`);
+    toast(`已导出 ${res.rows.length} 条`);
   }
 
   function render(data) {
@@ -625,6 +673,7 @@
 
   /* ---------------- 详情抽屉 ---------------- */
   async function openDrawer(id) {
+    if (location.hash !== "#p=" + id) history.replaceState(null, "", "#p=" + id);
     $("drawerMask").classList.add("open");
     $("drawer").classList.add("open");
     $("dTitle").textContent = "加载中…";
@@ -639,6 +688,7 @@
   }
 
   function closeDrawer() {
+    if (/^#p=\d+$/.test(location.hash)) history.replaceState(null, "", location.pathname + location.search);
     $("drawerMask").classList.remove("open");
     $("drawer").classList.remove("open");
   }

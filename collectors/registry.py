@@ -145,9 +145,14 @@ SOURCES: dict[str, dict] = {
             "http://rsj.taizhou.gov.cn/",
         ],
         "list_urls": [],
+        # 招聘公告只在专题栏目里，且该栏目由 CMS 接口渲染（接口频繁 SSL EOF/超时），先用种子直采
+        "seed_urls": [
+            "https://rsj.taizhou.gov.cn/ztzl/tzs2026nszsydwgkzp/gsgg/art/2026/art_36f0500e908f461482753993334e4768.html",
+            "https://rsj.taizhou.gov.cn/ztzl/2026ntzssydwgkzpzt/gsgg/art/2026/art_04d687f47ec94325a3419a3684cd0681.html",
+        ],
         "max_notices": 40,
-        "note": "人社局站内只有新闻/公示公告（内容是欠薪承诺等，无招聘栏目），招聘公告在泰州人事考试网（tzrsks.taizhou.gov.cn / tzrsks.com，均 502）；"
-                "且本站 https 间歇性 SSL EOF、CMS 接口大多失败，需换网络再试。",
+        "note": "招聘公告发在专题栏目（ztzl/tzs2026nszsydwgkzp），常规栏目没有；专题列表走 CMS 接口且不稳定，"
+                "先用 seed_urls 直采两条统一招聘公告（56 人 / 31 人），岗位表是 xls。",
     },
 }
 

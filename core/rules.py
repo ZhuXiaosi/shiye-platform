@@ -46,6 +46,27 @@ FACET_ORDER = {
     "origin": ORIGIN_OPTIONS,
 }
 
+# 导出 CSV 的列（表头文案 + 数据字段），前后端共用这一份
+CSV_COLUMNS = [
+    ("城市", "city"),
+    ("年度", "year"),
+    ("主管部门", "dept"),
+    ("招聘单位", "unit"),
+    ("岗位代码", "code"),
+    ("岗位名称", "name"),
+    ("岗位类别", "category"),
+    ("招聘人数", "plan_count"),
+    ("拟聘人数", "hired_count"),
+    ("缺口", "gap"),
+    ("招满状态", "fill_status"),
+    ("招满率", "fill_rate"),
+    ("学历要求", "education"),
+    ("专业要求", "major_req"),
+    ("应届要求", "fresh_policy"),
+    ("其他条件", "other_req"),
+    ("公告链接", "source_url"),
+]
+
 
 def as_dict() -> dict:
     return {
@@ -61,4 +82,5 @@ def as_dict() -> dict:
         "origin_options": ORIGIN_OPTIONS,
         "sort_options": SORT_OPTIONS,
         "facets": FACET_ORDER,
+        "csv_columns": [{"label": label, "key": key} for label, key in CSV_COLUMNS],
     }

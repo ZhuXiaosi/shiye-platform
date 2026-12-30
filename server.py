@@ -90,6 +90,18 @@ class Handler(BaseHTTPRequestHandler):
                 item["stats"] = json.loads(item.pop("stats_json") or "{}")
                 item["log"] = json.loads(item.pop("log_json") or "[]")
                 return self._json(item)
+            if path == "/api/export":
+                name, text = query.export_rows(flat)
+                body = text.encode("utf-8")
+                self.send_response(200)
+                self.send_header("Content-Type", "text/csv; charset=utf-8")
+                self.send_header("Content-Disposition",
+                                 "attachment; filename*=UTF-8''" + urllib.parse.quote(name))
+                self.send_header("Content-Length", str(len(body)))
+                self.send_header("Cache-Control", "no-store")
+                self.end_headers()
+                self.wfile.write(body)
+                return
             if path == "/api/sources":
                 return self._json({"sources": list_sources()})
             if path == "/api/probe":

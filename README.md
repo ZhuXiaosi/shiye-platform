@@ -48,7 +48,10 @@ QUIET=1 python3 server.py         # 关闭访问日志
 python3 tools/build_static.py     # 导出静态站点到 build/public
 ```
 
-静态产物体积参考：`index.html` + `styles.css` + `app.js` + `data.json`，396 个岗位时约 486 KB。
+静态产物体积参考：`index.html` + `styles.css` + `app.js` + `data.json`，当前 1704 个岗位约 1.7 MB。
+
+页面右上「导出 CSV」按当前筛选条件导出全部结果（服务端 `/api/export`，静态站由浏览器直接生成）；
+岗位详情抽屉会把地址写成 `#p=<id>`，复制链接即可定位到同一个岗位。
 
 运行环境：Python 3（实测 3.14），只用标准库，无 `requirements.txt`。
 

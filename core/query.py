@@ -1,6 +1,9 @@
 """检索、筛选、统计与详情查询。"""
 from __future__ import annotations
 
+import csv
+import io
+
 from core import db, fill, normalize, rules
 
 DEFAULT_CITY = "扬州"
@@ -196,6 +199,10 @@ def search(params: dict) -> dict:
                                  r.get("code") or ""))
 
     total = len(rows)
+    # 导出/汇总时需要整份结果，不走分页
+    if str(params.get("all") or "") in ("1", "true", "True"):
+        page_size = max(total, 1)
+        page = 1
     start = (page - 1) * page_size
     page_rows = rows[start:start + page_size]
 
@@ -255,6 +262,19 @@ def search(params: dict) -> dict:
         "scope": scope,
         "fetched_at": max(fetched) if fetched else scope.get("fetched_at"),
     }
+
+
+def export_rows(params: dict) -> tuple[str, str]:
+    """把当前筛选结果导出为 CSV，返回 (文件名, 文本)。列定义来自 core/rules.py。"""
+    res = search({**params, "all": 1, "page": 1})
+    buf = io.StringIO()
+    writer = csv.writer(buf)
+    writer.writerow([label for label, _ in rules.CSV_COLUMNS])
+    for r in res["rows"]:
+        writer.writerow(["" if r.get(key) is None else r.get(key) for _, key in rules.CSV_COLUMNS])
+    q = res["query"]
+    name = f"{q['city']}{q['year']}年岗位_{len(res['rows'])}条.csv"
+    return name, "\ufeff" + buf.getvalue()
 
 
 def _as_list(v) -> list[str]:

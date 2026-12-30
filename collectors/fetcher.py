@@ -71,9 +71,11 @@ def fetch(url: str, referer: str | None = None, force: bool = False,
             return body, meta
 
     last_err = None
+    target = url
+    downgraded = False
     for attempt in range(retries):
         try:
-            req = urllib.request.Request(url, headers={
+            req = urllib.request.Request(target, headers={
                 "User-Agent": UA,
                 "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
                 "Accept-Language": "zh-CN,zh;q=0.9",
@@ -89,7 +91,7 @@ def fetch(url: str, referer: str | None = None, force: bool = False,
                     raw = gzip.decompress(raw)
                 ctype = resp.headers.get("Content-Type", "")
                 meta = {
-                    "url": url,
+                    "url": target,
                     "status": resp.status,
                     "content_type": ctype,
                     "ts": time.time(),
@@ -110,6 +112,11 @@ def fetch(url: str, referer: str | None = None, force: bool = False,
         except (urllib.error.URLError, urllib.error.HTTPError, socket.timeout,
                 ssl.SSLError, OSError) as e:
             last_err = e
+            # 部分政务站 https 会间歇性 SSL EOF（泰州、苏州都遇到过），失败后改用 http 再试
+            if target.startswith("https://") and not downgraded:
+                target = "http://" + target[len("https://"):]
+                downgraded = True
+                continue
             time.sleep(0.8 * (attempt + 1))
     raise FetchError(f"{url} 抓取失败：{last_err}")
 
