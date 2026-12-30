@@ -53,9 +53,12 @@ python3 tools/build_static.py
 招满率 = 实际拟聘人数 / 招聘人数
 已招满   hired >= plan
 部分招满 0 < hired < plan
-未招满   hired = 0 且该单位当年有「拟聘用公示」
-待公示   hired = 0 且没有拟聘用公示
+未招满   hired = 0 且该城市该年度存在拟聘用公示
+待公示   hired = 0 且该城市该年度没有拟聘用公示
 ```
+
+注意 `has_hire_notice` 是**城市年度粒度**（`query._load_scope` 里只收集公告标题、不解析单位），
+与 `fill.py` 文档字符串写的「按单位」不一致，`未招满 / 待公示` 的区分因此偏粗。
 
 拟聘按「单位 + 岗位代码」匹配，代码缺失退化为「单位 + 岗位名称」，单位名带后缀做互包含兜底。
 「我的学历 / 我的身份」用**可报口径**：本科包含要求大专及以下的岗位；非应届包含「不限应届 + 仅社会人员」。
@@ -95,9 +98,9 @@ sh "$TRAE_DEPLOY" deployments create --site-id 37sszj867075g654p1l \
 
 1. **真实数据缺拟聘名单**：南京 2027 有 313 个 live 岗位但 `hires=0`，招满分析在真实数据上等于失效。
    需要补采各批《拟聘用人员名单公示》，或退一步用报名/核减公告做兜底判定。
-2. **检索逻辑三处重复**：服务端 `core/query.py:129-245`、前端静态模式 `web/app.js:41-148`、
-   导出侧 `tools/build_static.py`。改筛选/排序/分面必须同步，否则线上快照与本地 API 口径漂移
-   （目前 `build_static` 只导出全量，过滤全在前端做）。
+2. **检索逻辑两份实现**：服务端 `core/query.py:129-245` 与前端静态模式 `web/app.js:41-148` 各写了一遍，
+   导出侧 `tools/build_static.py` 还复刻了字段裁剪（`p.pop("formula")` 等）。改筛选/排序/分面必须同步，
+   否则线上快照与本地 API 口径漂移（目前 `build_static` 只导出全量，过滤全在前端做）。
 3. **部分域名在部署网络不可达**：扬州 `rsj.yangzhou.gov.cn`、苏州、泰州（见 `registry.py` 的 note），
    `fetch` 抛 `FetchError`，任务直接 `failed`。需要备用入口或换网络重试。
 4. **`data/app.db` 直接入库**：二进制文件进 git，多人协作易冲突；WAL 文件未跟踪。
@@ -106,6 +109,9 @@ sh "$TRAE_DEPLOY" deployments create --site-id 37sszj867075g654p1l \
 6. **静态站点不支持在线采集**：`staticApi` 会拒绝 `/api/collect`、`/api/probe`，这是设计如此，
    不要当成 bug 修。
 7. 采集是同步阻塞 + 全局锁（`_collect_lock`），长任务会占住一个线程，前端只能等返回。
+8. **`has_hire_notice` 是城市年度粒度**：`query._load_scope` 只判断该市该年是否存在任意拟聘用公示，
+   对全市岗位一律生效，所以 `未招满 / 待公示` 的区分偏粗；`fill.py` 的 docstring 写的是「按单位」，两者不一致。
+   若要按单位判定，需要从公告标题或拟聘记录反推单位集合。
 
 ## 8. 待办候选
 
