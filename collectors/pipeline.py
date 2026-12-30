@@ -18,7 +18,7 @@ FIELD_RULES: list[tuple[str, tuple[str, ...]]] = [
     ("dept", ("主管部门", "主管单位", "主管机关")),
     ("unit", ("招聘单位名称", "单位名称", "招聘单位", "用人单位", "聘用单位", "设岗单位")),
     ("category", ("岗位类别", "岗位类型", "职位类别", "岗位性质")),
-    ("description", ("岗位描述", "岗位简介", "岗位职责", "工作内容")),
+    ("description", ("岗位描述", "岗位简介", "拟聘工作简介", "岗位职责", "工作内容")),
     ("name", ("岗位名称", "职位名称", "招聘岗位", "岗位")),
     ("plan", ("招聘人数", "招聘计划", "计划数", "拟招聘人数", "人数", "名额")),
     ("education", ("学历",)),
@@ -207,11 +207,12 @@ def table_to_positions(rows: list[list[str]], meta: dict,
                 return ""
             return (row[i] or "").strip()
 
-        # 合并单元格在 xls 里只有首行有值，向下沿用主管部门/招聘单位，避免整行被丢
-        for field in ("dept", "unit"):
+        # 合并单元格在 xls 里只有首行有值，向下沿用主管部门/招聘单位/岗位描述，避免整行被丢或描述为空
+        for field in ("dept", "unit", "description"):
             if get(field):
                 carry[field] = get(field)
         dept = get("dept") or carry.get("dept", "")
+        description = get("description") or carry.get("description", "")
         unit = get("unit") or carry.get("unit", "")
         name = get("name")
         if not unit or not name or unit in ("合计", "总计") or name in ("合计", "小计"):
@@ -232,7 +233,7 @@ def table_to_positions(rows: list[list[str]], meta: dict,
             "code": get("code") or None,
             "name": name,
             "category": normalize.job_category(get("category") or get("name")),
-            "description": get("description"),
+            "description": description,
             "plan_count": plan,
             "education": edu,
             "edu_level": normalize.edu_level(edu),
