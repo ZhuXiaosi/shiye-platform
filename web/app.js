@@ -202,6 +202,12 @@
     return Number(n || 0).toLocaleString("zh-CN");
   }
 
+  /* 源表里招聘人数常写 0（长期招聘/不限人数），展示为「若干」而不是 0 人 */
+  function planText(n) {
+    const v = Number(n || 0);
+    return v > 0 ? `${fmt(v)} 人` : "若干";
+  }
+
   function debounce(fn, ms) {
     let t;
     return function () {
@@ -549,9 +555,9 @@
           <div class="cell-sub">${esc(CATEGORY_SHORT[r.category] || r.category || "")}${r.hire_mode ? " · " + esc(r.hire_mode) : ""}</div>
         </td>
         <td><span class="tag tag-outline">${esc(CATEGORY_SHORT[r.category] || r.category || "—")}</span></td>
-        <td class="num">${fmt(r.plan_count)}</td>
+        <td class="num">${planText(r.plan_count)}</td>
         <td class="fill-cell">
-          <div class="fill-num"><b>${fmt(r.hired_count)}</b><span> / ${fmt(r.plan_count)}</span></div>
+          <div class="fill-num"><b>${fmt(r.hired_count)}</b><span> / ${planText(r.plan_count)}</span></div>
           <div class="mini-bar"><i class="${fillClass}" style="width:${pct}%"></i></div>
           <div style="margin-top:3px">${statusTag(r.fill_status)}</div>
         </td>
@@ -622,6 +628,7 @@
     $("dSub").textContent = `${d.unit} · 岗位代码 ${d.code || "—"}`;
 
     const gap = Math.max((d.plan_count || 0) - (d.hired_count || 0), 0);
+    const hasPlan = Number(d.plan_count || 0) > 0;
     const pct = Math.round((d.fill_rate || 0) * 1000) / 10;
     const gapColor = d.fill_status === "已招满" ? "var(--jade)" : d.fill_status === "部分招满" ? "var(--amber)" : d.fill_status === "未招满" ? "var(--vermilion)" : "var(--muted)";
 
@@ -645,22 +652,24 @@
 
     const peers = (d.unit_peers || [])
       .filter((p) => p.id !== d.id)
-      .map((p) => `<span class="peer" data-peer="${p.id}">${esc(p.name)} · ${p.plan_count}人</span>`).join("");
+      .map((p) => `<span class="peer" data-peer="${p.id}">${esc(p.name)} · ${planText(p.plan_count)}</span>`).join("");
 
     $("dBody").innerHTML = `
       <div class="section">
         <div class="section-title"><span>招满情况</span>${statusTag(d.fill_status)}</div>
         <div class="formula">
-          <div class="formula-row"><span class="lbl">招聘计划</span><span class="val">${fmt(d.plan_count)} 人</span></div>
+          <div class="formula-row"><span class="lbl">招聘计划</span><span class="val">${planText(d.plan_count)}</span></div>
           <div class="formula-row"><span class="lbl">实际拟聘</span><span class="val">${fmt(d.hired_count)} 人</span></div>
           <div class="formula-rule"></div>
           <div class="formula-result">
             <span class="lbl">缺口</span>
-            <span class="gap" style="color:${gapColor}">${fmt(gap)} 人</span>
-            <span style="margin-left:auto;font-size:12px;color:var(--muted)">招满率 <b style="font-family:var(--mono);color:var(--ink)">${pct}%</b></span>
+            <span class="gap" style="color:${gapColor}">${hasPlan ? fmt(gap) + " 人" : "—"}</span>
+            <span style="margin-left:auto;font-size:12px;color:var(--muted)">招满率 <b style="font-family:var(--mono);color:var(--ink)">${hasPlan ? pct + "%" : "—"}</b></span>
           </div>
           <div class="formula-note">
-            计算式：${fmt(d.plan_count)} − ${fmt(d.hired_count)} = ${fmt(gap)}
+            ${hasPlan
+              ? `计算式：${fmt(d.plan_count)} − ${fmt(d.hired_count)} = ${fmt(gap)}`
+              : "该岗位源的「招聘人数」为 0（长期招聘或未公布），缺口与招满率无法计算；已招满/部分招满等状态仍按实际拟聘人数判定。"}
             ${d.applied_count != null ? `；报名 ${fmt(d.applied_count)} 人，竞争比 ${d.competition_ratio || "—"} : 1` : ""}
             <br>
             拟聘人数取自该市人社局发布的《拟聘用人员名单公示》，按「单位 + 岗位代码」匹配。
