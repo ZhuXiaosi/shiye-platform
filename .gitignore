@@ -7,6 +7,13 @@ venv/
 # 运行期数据：原始网页与附件的抓取缓存（可重新采集生成）
 data/raw/
 
+# SQLite 的 WAL / SHM 是运行期临时文件，不应进版本库
+data/app.db-wal
+data/app.db-shm
+
+# 会话上传的临时文件
+.uploads/
+
 # 静态站点构建产物
 build/
 
