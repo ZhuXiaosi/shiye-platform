@@ -32,9 +32,14 @@ def links(html: str, base: str) -> list[tuple[str, str]]:
                          html or "", re.S | re.I):
         href, inner = m.group(1), m.group(2)
         title = clean_text(inner)
+        tm = re.search(r'title=["\']([^"\']+)["\']', m.group(0))
+        full = tm.group(1).strip() if tm else ""
+        # 列表锚文本常被 CSS 截断成「…」/「...」，title 属性才是完整标题；
+        # 截断标题会让公告类型（拟聘用 vs 招聘）和年度判断出错。
+        if full and (not title or (("..." in title or "…" in title) and len(full) > len(title))):
+            title = full
         if not title:
-            tm = re.search(r'title=["\']([^"\']+)["\']', m.group(0))
-            title = tm.group(1) if tm else ""
+            title = full
         if not title:
             continue
         url = urllib.parse.urljoin(base, href.strip())

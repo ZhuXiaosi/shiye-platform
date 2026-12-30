@@ -454,9 +454,15 @@ def collect(city: str, year: int, force: bool = False) -> dict:
         def add_links(html: str, base: str) -> int:
             found = 0
             for link, title in htmlparse.links(html, base):
-                if normalize.is_recruitment_title(title) and link not in candidates:
+                if not normalize.is_recruitment_title(title):
+                    continue
+                old = candidates.get(link)
+                if old is None:
                     candidates[link] = title
                     found += 1
+                elif len(title) > len(old):
+                    # 同一公告先被聚合页的截断标题登记过，这里用完整标题覆盖
+                    candidates[link] = title
             return found
 
         def harvest(url: str, force_fetch: bool = False) -> int:

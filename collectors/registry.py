@@ -83,11 +83,13 @@ SOURCES: dict[str, dict] = {
             "https://rsj.huaian.gov.cn/",
         ],
         "list_urls": [
-            # 「事业单位招聘」聚合页：同页挂着招聘公告、取消公告与拟聘用公示的「更多」区块
+            # 「事业单位招聘」聚合页：导航 + 最新几条，招聘公告本体不在这里
             "https://rsj.huaian.gov.cn/col/4587_383646/index.html",
+            # 「集中招聘」栏目：统一招聘公告（含岗位表 xls）与拟聘公示都在这里
+            "https://rsj.huaian.gov.cn/col/4591_344588/index.html",
         ],
-        "max_notices": 40,
-        "note": "栏目为聚合页，无翻页链接（更多>> 由 js 驱动），招聘公告与拟聘用公示混在同一页；岗位表多为 xlsx / pdf 附件。",
+        "max_notices": 60,
+        "note": "聚合页只是导航；统一招聘公告在 col/4591，岗位表是 xls（328 岗 / 368 人）。",
     },
     "常州": {
         "province": "江苏省",
