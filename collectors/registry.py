@@ -87,6 +87,8 @@ SOURCES: dict[str, dict] = {
             "https://rsj.huaian.gov.cn/col/4587_383646/index.html",
             # 「集中招聘」栏目：统一招聘公告（含岗位表 xls）与拟聘公示都在这里
             "https://rsj.huaian.gov.cn/col/4591_344588/index.html",
+            # 「通知公告」栏目：医院/技师学院/教育系统的单独招聘公告，各带岗位表
+            "https://rsj.huaian.gov.cn/col/4588_227787/index.html",
         ],
         "max_notices": 60,
         "note": "聚合页只是导航；统一招聘公告在 col/4591，岗位表是 xls（328 岗 / 368 人）。",
@@ -98,9 +100,12 @@ SOURCES: dict[str, dict] = {
         "entry_urls": [
             "https://rsj.changzhou.gov.cn/",
         ],
-        "list_urls": [],
+        "list_urls": [
+            # 「招聘公告公示」栏目：各局/区的下属事业单位招聘公告，岗位表为 xlsx
+            "https://rsj.changzhou.gov.cn/class/IQCNPLQO",
+        ],
         "max_notices": 40,
-        "note": "岗位表以 xlsx 附件为主。",
+        "note": "人事考试网（czks.czrsj.cn）只有报名/成绩入口，公告本体在 rsj 的招聘公告公示栏目。",
     },
     "南通": {
         "province": "江苏省",
@@ -120,22 +125,29 @@ SOURCES: dict[str, dict] = {
         "city": "苏州",
         "name": "苏州市人力资源和社会保障局",
         "entry_urls": [
-            "https://rsj.suzhou.gov.cn/",
+            "https://hrss.suzhou.gov.cn/",
         ],
-        "list_urls": [],
-        "max_notices": 40,
-        "note": "当前网络环境下域名连接可能被阻断，可稍后重试或在可访问网络执行。",
+        "list_urls": [
+            "https://hrss.suzhou.gov.cn/jsszhrss/gsgg/list.shtml",
+        ],
+        # 首页是 list.shtml，第 1 页从 list_2.shtml 开始（list_1 是 404）
+        "page_url_template": "https://hrss.suzhou.gov.cn/jsszhrss/gsgg/list_{page}.shtml",
+        "page_start": 2,
+        "max_list_pages": 8,
+        "max_notices": 80,
+        "note": "正确域名是 hrss.suzhou.gov.cn（rsj 子域 502）；通知公告栏目按 list_N.shtml 翻页，招聘公告分散在县市。",
     },
     "泰州": {
         "province": "江苏省",
         "city": "泰州",
         "name": "泰州市人力资源和社会保障局",
         "entry_urls": [
-            "https://rsj.taizhou.gov.cn/",
+            "http://rsj.taizhou.gov.cn/",
         ],
         "list_urls": [],
         "max_notices": 40,
-        "note": "当前网络环境下域名连接可能被阻断，可稍后重试或在可访问网络执行。",
+        "note": "人社局站内只有新闻/公示公告（内容是欠薪承诺等，无招聘栏目），招聘公告在泰州人事考试网（tzrsks.taizhou.gov.cn / tzrsks.com，均 502）；"
+                "且本站 https 间歇性 SSL EOF、CMS 接口大多失败，需换网络再试。",
     },
 }
 

@@ -461,6 +461,21 @@ def collect(city: str, year: int, force: bool = False) -> dict:
     province = src["province"]
 
     try:
+        # 0) 清理历史遗留：取消/核减公告附的是失效岗位表，不再进候选，旧记录也要删掉
+        stale = conn.execute(
+            """SELECT id FROM announcements
+               WHERE city=? AND year=? AND (
+                 (kind='recruit' AND (title LIKE '%取消%' OR title LIKE '%核减%')
+                  AND title LIKE '%岗位%')
+                 OR title LIKE '%就业援助%' OR title LIKE '%招聘会%')""",
+            (city, year)).fetchall()
+        for row in stale:
+            conn.execute("DELETE FROM positions WHERE announcement_id=?", (row["id"],))
+            conn.execute("DELETE FROM hires WHERE announcement_id=?", (row["id"],))
+        if stale:
+            conn.commit()
+            log.append(f"清理取消/核减公告的失效岗位：{len(stale)} 条公告")
+
         # 1) 收集候选公告链接
         candidates: dict[str, str] = {}
 
@@ -468,6 +483,12 @@ def collect(city: str, year: int, force: bool = False) -> dict:
             found = 0
             for link, title in htmlparse.links(html, base):
                 if not normalize.is_recruitment_title(title):
+                    continue
+                # 「取消/核减部分岗位的公告」附的是失效岗位表，入库会和原公告重复
+                if ("取消" in title or "核减" in title) and "岗位" in title:
+                    continue
+                # 就业援助、招聘会岗位表是企业用工，不是事业单位编制
+                if any(m in title for m in ("就业援助", "招聘会")):
                     continue
                 old = candidates.get(link)
                 if old is None:
@@ -511,7 +532,8 @@ def collect(city: str, year: int, force: bool = False) -> dict:
         # 栏目列表通常按 index_XXXX_N.html 分页，逐页往下直到 404 或该页没有新公告
         tpl = src.get("page_url_template")
         if tpl:
-            for i in range(1, int(src.get("max_list_pages", 0))):
+            # 部分站点首页是 list.shtml，第 1 页却是 list_2.shtml，用 page_start 指定起点
+            for i in range(int(src.get("page_start", 1)), int(src.get("max_list_pages", 0))):
                 page_url = tpl.format(page=i)
                 try:
                     if harvest(page_url, force) == 0:
