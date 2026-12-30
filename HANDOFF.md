@@ -34,9 +34,9 @@ python3 tools/build_static.py
 | `core/query.py` | 检索/筛选/分面/排序/详情 | `get_meta` 10-79；`search` 129-245；`position_detail` 282-309 |
 | `core/fill.py` | **招满计算引擎**（口径唯一来源） | `unit_key`/`_norm_code` 22-31；`match_hires` 51-71；`apply_fill` 74-123 |
 | `core/normalize.py` | 学历/应届/专业大类/岗位类别归一化、姓名脱敏 | `MAJOR_RULES` 12-31；`edu_level` 46-53；`detect_kind` 112-120 |
-| `collectors/pipeline.py` | 采集管线：入口页/栏目翻页→公告详情→附件 xlsx/xls→入库 | 表头规则 16-44；列映射 `_match_score`/`_map_columns` 47-84；`find_header` 87-99；`table_to_*` 132-273；`collect` 326-504；`probe` 506-519 |
+| `collectors/pipeline.py` | 采集管线：入口页/栏目翻页/CMS 列表接口→公告详情→附件 xlsx/xls→入库 | 表头规则 16-44；列映射 `_match_score`/`_map_columns` 47-84；`find_header` 87-99；`table_to_*` 132-273；`harvest_list_api` 405-437；`collect` 439-540 |
 | `collectors/fetcher.py` | 抓取 + 按 URL 哈希落盘缓存（`data/raw`，TTL 24h）、gzip、防爬识别 | `fetch` 61-114；防爬标记 25 |
-| `collectors/registry.py` | 城市数据源注册表（入口页、栏目列表、`page_url_template` 翻页、公告上限） | `SOURCES` 9-94 |
+| `collectors/registry.py` | 城市数据源注册表（入口页、栏目列表、`page_url_template` 翻页、`list_api` 列表接口、公告上限） | `SOURCES` 9-110 |
 | `collectors/htmlparse.py` / `xlsx.py` / `xls.py` | 轻量 HTML 表格/链接/附件解析；zipfile 手写 xlsx 读取 + 合并表头；OLE2/BIFF8 手写 xls 读取 | `xlsx.read_workbook`、`xls.read_workbook`、`merged_header` |
 | `web/*` | 单页前端（原生 JS，无框架）：省份/城市/年度、条件自查、分面筛选、详情抽屉、采集弹窗 | `staticSearch` `app.js:41-148`、`renderDrawer` 620-712、`showAbout` 725-747 |
 | `tools/build_static.py` | 导出 `data.json` + 注入 `window.STATIC_MODE` | `export` 28-65；`build` 68-102 |
@@ -69,7 +69,7 @@ python3 tools/build_static.py
 |---|---|---|---|---|---|---|---|
 | 南京 | 2027 | live | 313 | 678 | 677 | 0 | 2027 拟聘公示尚未发布（12-30 核实），故全部落「待公示」；附件是 xlsx，人数一直正常 |
 | 南京 | 2026 | live | 24 | 44 | 44 | 95 | 17 条公告；岗位来自金陵科技学院（24 条），人数与公告完全一致；教师公告 331 人未解析出岗位表，不计入口径 |
-| 扬州 | 2026 | live | 102 | 109 | — | 0 | 正确域名是 `hrss.yangzhou.gov.cn`；列表页 JS 渲染，靠 `seed_urls` 直采公告；人数修复后 102 个岗位合计 109 人 |
+| 扬州 | 2026 | live | 102 | 109 | — | 0 | 正确域名是 `hrss.yangzhou.gov.cn`；列表页 JS 渲染，已改抓 CMS 接口（`list_api`）自动发现公告，seed 仅兜底；102 个岗位合计 109 人 |
 | 盐城 | 2026 | live | 583 | 611 | 611 | 0 | 正确域名是 `jsychrss.yancheng.gov.cn`（rsj 子域已 502）；修复 RK 解码后人数 559×1 + 21×2 + 2×3 + 1×4 = 611，与公告一致 |
 | 淮安 | 2026 | live | 0 | 0 | — | 41 | 栏目共 14 条招聘/公示，附件全是「面试名单 / 拟聘名单」形态，岗位表未发布；名单不当岗位入库 |
 | 常州 / 南通 / 苏州 / 泰州 | — | — | 0 | 0 | — | 0 | 南通抓到 2 条公告但附件是 .doc；常州为 JS 站点；苏州、泰州（及旧 rsj.yangzhou）不可达 |
@@ -137,8 +137,10 @@ sh "$TRAE_DEPLOY" deployments create --site-id 37sszj867075g654p1l \
 13. **用户本地下到的附件是 DRM 加密的**：扬州岗位表用亿赛通 E-SafeNet 透明加密（文件头含 `E-SafeNet`/`LOCK`），
     浏览器下载后本地无法直接解析；服务端抓取到的是明文 OLE2，解析不受影响。
 14. **扬州列表页是 JS 渲染**：`hrss.yangzhou.gov.cn/yzrsks/sydwzp/index.html` 只有 5 KB 骨架，
-    列表由 `unitbuild.js` 现场渲染，抓不到链接。现用 `registry.seed_urls` 直接登记公告详情页，
-    新增公告需要人工补 seed。盐城的 `rsj.` 子域已 502，正确域名是 `jsychrss.yancheng.gov.cn`。
+    列表由 `unitbuild.js` 请求 `/api-gateway/jpaas-publish-server/front/page/build/unit` 后塞进页面。
+    现已按 `registry.list_api` 直接打这个接口（GET + `paramJson={"pageNo":n,"pageSize":15}`），
+    从 `data.html` 片段里提链接，栏目 16 条一次扫完，新公告自动发现；`seed_urls` 只作接口失效时的兜底。
+    盐城的 `rsj.` 子域已 502，正确域名是 `jsychrss.yancheng.gov.cn`。
 15. **xls 共享字符串表会跨 CONTINUE 记录**：BIFF8 的 SST 被切成多条 8 KB 记录，字符串（尤其长描述）
     经常横跨记录边界，跨块时新块首字节是压缩标志。`_ChunkReader.remain()` 会自动归零到下一块，
     用它判断「该读标志了」永远不成立，解析从这里开始整体偏移 1 字节并雪崩（盐城只读出 600/2656 个字符串）。
@@ -150,7 +152,6 @@ sh "$TRAE_DEPLOY" deployments create --site-id 37sszj867075g654p1l \
 - 定位淮安的岗位表公告（或在 registry 补其它栏目），让淮安有岗位数据
 - 支持 .doc 附件解析，或为南通换一个挂 xlsx 岗位表的入口
 - 2027 拟聘公示上线后重采（当前不存在，见 7.1；现在栏目翻页可自动发现，重跑采集即可）
-- 扬州重试 / 备用入口 / 镜像源，让至少一城有 live 数据
 - 扩充 `registry.py` 到更多设区市，验证解析规则泛化
 - 跨年对比、单位维度聚合（招满情况按单位、按主管部门）
 - 详情深链（hash 路由，便于分享单个岗位）+ 结果 CSV 导出
@@ -166,6 +167,10 @@ sh "$TRAE_DEPLOY" deployments create --site-id 37sszj867075g654p1l \
 - 提交信息沿用现有风格：`feat:` / `fix:` + 中文描述。
 
 ## 10. 变更记录
+
+- 2026-12-30　扬州列表自动化：栏目页由 `unitbuild.js` 请求 CMS 接口渲染，已按 `registry.list_api` 直接抓
+  `/api-gateway/jpaas-publish-server/front/page/build/unit`（`paramJson` 控制 pageNo/pageSize），
+  从 `data.html` 提链接。扬州候选公告 4→17 条（接口 15 + 入口 1 + seed 兜底 1），新公告不再需要人工补 seed。
 
 - 2026-12-30　修复 xls 的 RK 浮点字节序（`_rk`）：所有 `.xls` 附件里的人数此前都被解成 `5.3e-315` → 显示 0/「若干」，
   只有南京 2027（xlsx 附件）正常。修复后盐城 611、扬州 109、南京 2026 44 人全部恢复显示，且与公告口径一致，

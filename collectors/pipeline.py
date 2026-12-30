@@ -7,7 +7,9 @@
 """
 from __future__ import annotations
 
+import json
 import re
+import urllib.parse
 
 from collectors import fetcher, htmlparse, xls, xlsx
 from collectors.registry import get_source
@@ -398,6 +400,41 @@ def _save_applies(conn, apps: list[dict]) -> int:
     return n
 
 
+def _pick(node, path):
+    for key in path:
+        if not isinstance(node, dict):
+            return ""
+        node = node.get(key)
+    return node or ""
+
+
+def harvest_list_api(cfg: dict, add, force_fetch: bool = False) -> tuple[int, list[str]]:
+    """CMS 列表接口：GET 返回 JSON，公告列表藏在 data.html 片段里。
+
+    扬州这类站点的栏目页只是 5 KB 骨架，列表由 unitbuild.js 现场请求
+    `/api-gateway/.../front/page/build/unit` 渲染，直接抓页面永远只能拿到空壳。
+    add(html, base) 复用与普通列表页相同的链接提取逻辑。
+    """
+    params = dict(cfg.get("params") or {})
+    size = int(cfg.get("page_size", 15))
+    logs: list[str] = []
+    total = 0
+    for page in range(1, int(cfg.get("max_pages", 1)) + 1):
+        query = dict(params)
+        query["paramJson"] = json.dumps(
+            {"pageNo": page, "pageSize": size}, ensure_ascii=False, separators=(",", ":"))
+        url = cfg["url"] + "?" + urllib.parse.urlencode(query)
+        body, _meta = fetcher.fetch(url, referer=cfg.get("referer"), force=force_fetch)
+        data = json.loads(body.decode("utf-8", "ignore"))
+        frag = _pick(data, cfg.get("html_path", ("data", "html")))
+        found = add(frag, cfg["url"]) if frag else 0
+        total += found
+        logs.append(f"列表接口第 {page} 页命中 {found} 条")
+        if not frag or not found:
+            break
+    return total, logs
+
+
 def collect(city: str, year: int, force: bool = False) -> dict:
     src = get_source(city)
     conn = db.get_conn()
@@ -414,13 +451,17 @@ def collect(city: str, year: int, force: bool = False) -> dict:
         # 1) 收集候选公告链接
         candidates: dict[str, str] = {}
 
-        def harvest(url: str, force_fetch: bool = False) -> int:
-            html, meta = fetcher.fetch_text(url, force=force_fetch)
+        def add_links(html: str, base: str) -> int:
             found = 0
-            for link, title in htmlparse.links(html, url):
+            for link, title in htmlparse.links(html, base):
                 if normalize.is_recruitment_title(title) and link not in candidates:
                     candidates[link] = title
                     found += 1
+            return found
+
+        def harvest(url: str, force_fetch: bool = False) -> int:
+            html, meta = fetcher.fetch_text(url, force=force_fetch)
+            found = add_links(html, url)
             log.append(f"入口 {url} 命中 {found} 条（缓存命中={meta.get('cached')}）")
             return found
 
@@ -430,6 +471,16 @@ def collect(city: str, year: int, force: bool = False) -> dict:
             except Exception as e:
                 stats["errors"] += 1
                 log.append(f"入口抓取失败 {url}: {e}")
+
+        # 列表页由 JS 请求 CMS 接口渲染的站点（扬州）：直接打接口拿公告列表
+        if src.get("list_api"):
+            try:
+                n, msgs = harvest_list_api(src["list_api"], add_links, force)
+                log.extend(msgs)
+                log.append(f"列表接口共发现 {n} 条新公告")
+            except Exception as e:
+                stats["errors"] += 1
+                log.append(f"列表接口抓取失败：{e}")
 
         # 列表页由 JS 渲染、拿不到链接的站点：直接登记公告详情页，标题在详情页里取
         seeds = [u for u in src.get("seed_urls", []) if u not in candidates]

@@ -96,9 +96,10 @@ python3 tools/build_static.py     # 导出静态站点到 build/public
 ## 数据源
 
 城市登记在 [collectors/registry.py](collectors/registry.py)，每条记录包含人社局入口 URL、
-栏目列表页、翻页模板（`page_url_template`，按 `index_XXXX_N.html` 逐页往下抓）、公告条数上限与备注。
+栏目列表页、翻页模板（`page_url_template`，按 `index_XXXX_N.html` 逐页往下抓）、
+列表接口（`list_api`，栏目由 JS 请求 CMS 接口渲染时用，按 `paramJson` 分页）、公告条数上限与备注。
 新增城市只需追加一条配置，解析规则与前端无需改动；站点若没有可翻页的栏目，只登记入口页也能工作，
-但只能拿到首页挂出来的几条公告。
+但只能拿到首页挂出来的几条公告（扬州这类前端渲染站点则用 `list_api` 或 `seed_urls`）。
 
 已知限制：政务站点普遍有频率限制与防爬验证，部分域名在特定网络环境下直接不可达
 （如扬州、苏州、泰州的人社局站点），采集会返回失败并记录日志，不会伪造数据。

@@ -15,14 +15,31 @@ SOURCES: dict[str, dict] = {
             "https://hrss.yangzhou.gov.cn/yzrsks/sydwzp/index.html",
         ],
         "list_urls": [],
-        # 栏目页由 CMS 前端渲染（unitbuild.js），列表拿不到；改为登记可直达的公告页
+        # 栏目页由 CMS 前端渲染（unitbuild.js），HTML 里没有公告；它实际请求的接口如下。
+        # 抓这个接口的 data.html 片段即可自动发现新公告，不再依赖人工补 seed。
+        "list_api": {
+            "url": "https://hrss.yangzhou.gov.cn/api-gateway/jpaas-publish-server/front/page/build/unit",
+            "referer": "https://hrss.yangzhou.gov.cn/yzrsks/sydwzp/index.html",
+            "params": {
+                "parseType": "bulidstatic",
+                "webId": "Ni8QPjuyzoxDEO5yqRmIx",
+                "tplSetId": "igA3kPBwGz48lulLypdrz",
+                "pageType": "column",
+                "tagId": "当前栏目list",
+                "editType": "null",
+                "pageId": "S8ARiJ0iO3YMe7SfTfndb",
+            },
+            "page_size": 15,
+            "max_pages": 3,
+        },
+        # 接口失效时的兜底：人工登记的公告详情页
         "seed_urls": [
             "https://hrss.yangzhou.gov.cn/ztzl/zlzp/art/2026/art_0d65dbf32bb14986a369835ddb5de750.html",
             "https://hrss.yangzhou.gov.cn/ztzl/zlzp/art/2026/art_a23b16a3e01a493a91a83b39f69eb435.html",
             "https://hrss.yangzhou.gov.cn/ztzl/zlzp/art/2026/art_606a054c02dd4e3fad55a136278b9e17.html",
         ],
         "max_notices": 40,
-        "note": "域名是 hrss 不是 rsj（rsj 已无 DNS）；列表页 JS 渲染，只能按 seed_urls 直采公告详情。",
+        "note": "域名是 hrss 不是 rsj（rsj 已无 DNS）；列表页 JS 渲染，改抓 CMS 接口（list_api）+ seed_urls 兜底。",
     },
     "盐城": {
         "province": "江苏省",
