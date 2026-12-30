@@ -27,7 +27,7 @@ FIELD_RULES: list[tuple[str, tuple[str, ...]]] = [
     ("fresh", ("招聘对象", "招聘范围", "应届", "生源")),
     ("hukou", ("户籍", "户口")),
     ("age", ("年龄",)),
-    ("other", ("其他条件", "其他资格条件", "其他要求", "其他", "招聘条件", "资格条件")),
+    ("other", ("其他条件", "其他资格条件", "其他要求", "备注", "其他")),
     ("exam", ("考试", "笔试")),
     ("funding", ("经费",)),
     ("hire_mode", ("用人方式", "聘用方式", "编制", "用工形式")),
@@ -55,21 +55,24 @@ def _match_score(text: str, kws: tuple[str, ...]) -> int:
     """
     t = re.sub(r"\s+", "", text or "")
     penal = any(m in t for m in _METRIC_MARKS)
+    # 多级表头合并后是「招聘条件 其他资格条件」这种形式，按空格切开逐段比较，避免整段匹配不上
+    parts = [p for p in re.split(r"\s+", (text or "").strip()) if p]
     best = 0
     for kw in kws:
         kw = re.sub(r"\s+", "", kw)
-        if t == kw:
-            s = 4
-        elif t.startswith(kw):
-            s = 3
-        elif kw in t:
-            s = 2
-        else:
-            continue
-        s = s * 100 + min(len(kw), 20)
-        if penal:
-            s = 1
-        best = max(best, s)
+        for cand in [t] + [re.sub(r"\s+", "", p) for p in parts]:
+            if cand == kw:
+                s = 4
+            elif cand.startswith(kw):
+                s = 3
+            elif kw in cand:
+                s = 2
+            else:
+                continue
+            s = s * 100 + min(len(kw), 20)
+            if penal:
+                s = 1
+            best = max(best, s)
     return best
 
 
@@ -164,7 +167,22 @@ def parse_plan(value: str) -> int:
     return int(m.group(0)) if m else 1
 
 
-def table_to_positions(rows: list[list[str]], meta: dict) -> list[dict]:
+def unmapped_headers(header: list[str], cols: dict[str, int]) -> list[str]:
+    """列出没被任何字段认领的表头，便于发现「其他」「备注」这类口径被漏读。"""
+    used = set(cols.values())
+    out = []
+    for i, text in enumerate(header):
+        t = (text or "").strip()
+        if not t or i in used:
+            continue
+        if len(t) > 14:
+            continue
+        out.append(t.replace("\n", ""))
+    return out
+
+
+def table_to_positions(rows: list[list[str]], meta: dict,
+                       log: list | None = None) -> list[dict]:
     if not rows:
         return []
     h = find_header(rows)
@@ -175,6 +193,10 @@ def table_to_positions(rows: list[list[str]], meta: dict) -> list[dict]:
     cols = _map_columns(header, FIELD_RULES)
     if "unit" not in cols or "name" not in cols:
         return []
+    if log is not None:
+        rest = unmapped_headers(header, cols)
+        if rest:
+            log.append(f"表头未映射列：{'、'.join(rest)[:70]}")
     start = h + depth
     out = []
     carry: dict[str, str] = {}
@@ -509,7 +531,7 @@ def collect(city: str, year: int, force: bool = False) -> dict:
                         log.append(f"附件 {att_name[:24]} 是笔试/面试名单（含姓名与成绩），未按岗位表入库")
                         continue
                     if kind == "recruit":
-                        poss = table_to_positions(rows, file_meta)
+                        poss = table_to_positions(rows, file_meta, log)
                         if poss:
                             live_positions += _save_positions(conn, ann_id, poss, url)
                             parsed_here += len(poss)
@@ -523,7 +545,7 @@ def collect(city: str, year: int, force: bool = False) -> dict:
             if parsed_here == 0:
                 for rows in htmlparse.tables(html):
                     if kind == "recruit":
-                        poss = table_to_positions(rows, file_meta)
+                        poss = table_to_positions(rows, file_meta, log)
                         if poss:
                             live_positions += _save_positions(conn, ann_id, poss, url)
                             parsed_here += len(poss)
