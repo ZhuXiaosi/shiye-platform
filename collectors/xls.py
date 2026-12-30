@@ -50,7 +50,10 @@ def _rk(v: int) -> float:
             val -= 0x40000000
         num = float(val)
     else:
-        num = struct.unpack("<d", struct.pack("<I", v & 0xFFFFFFFC) + b"\x00\x00\x00\x00")[0]
+        # 浮点 RK：v & 0xFFFFFFFC 是 IEEE754 double 的【高 32 位】，低 32 位补 0。
+        # 小端存储时低 4 字节在前，写成 pack(v)+4个0 会把高位放到低地址，
+        # 解出来是 5.3e-315，界面表现为所有人数都是 0。
+        num = struct.unpack("<d", b"\x00\x00\x00\x00" + struct.pack("<I", v & 0xFFFFFFFC))[0]
     return num / 100.0 if v & 0x01 else num
 
 
