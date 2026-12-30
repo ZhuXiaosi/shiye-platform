@@ -98,6 +98,18 @@ def find_header(rows: list[list[str]], must=("单位", "岗位")) -> int | None:
     return None
 
 
+def looks_like_name_list(rows: list[list[str]]) -> bool:
+    """笔试/面试名单：表头含姓名，且带成绩、排名或准考证号，不能当岗位表用。"""
+    h = find_header(rows)
+    if h is None:
+        return False
+    depth = header_depth(rows, h)
+    header = "|".join(xlsx.merged_header(rows, h, h + depth))
+    if "姓名" not in header:
+        return False
+    return any(k in header for k in ("成绩", "排名", "准考证", "笔试"))
+
+
 def header_depth(rows: list[list[str]], start: int) -> int:
     depth = 1
     for step in (1, 2):
@@ -387,13 +399,20 @@ def collect(city: str, year: int, force: bool = False) -> dict:
             if title_year and title_year != year:
                 continue
             kind = normalize.detect_kind(title)
-            if kind not in ("recruit", "hire_notice", "apply_stats"):
-                continue
             try:
                 html, meta = fetcher.fetch_text(url, referer=url, force=force)
             except Exception as e:
                 stats["errors"] += 1
                 log.append(f"详情抓取失败 {title[:30]}: {e}")
+                continue
+            # 列表页锚文本常被截断（如「2026年淮安市事业单位统一公开...」），用详情页标题补判类型
+            if kind == "other":
+                full_title = htmlparse.doc_title(html)
+                kind = normalize.detect_kind(full_title)
+                if kind != "other":
+                    log.append(f"按详情页标题识别为 {kind}：{full_title[:34]}")
+            if kind not in ("recruit", "hire_notice", "apply_stats"):
+                log.append(f"跳过非招聘类公告：{title[:30]}")
                 continue
             published = htmlparse.parse_date(html[:3000]) or htmlparse.parse_date(meta.get("fetched_at", ""))
             # 标题没写年份的公告（常见于编外招聘）靠发布日期定年度，避免被记到本次采集年度
@@ -439,6 +458,9 @@ def collect(city: str, year: int, force: bool = False) -> dict:
                     log.append(f"附件 {att_name[:26]} 非 xlsx/xls（{ext}），保留原始链接待解析")
                     continue
                 for _sheet, rows in reader(body):
+                    if kind == "recruit" and looks_like_name_list(rows):
+                        log.append(f"附件 {att_name[:24]} 是笔试/面试名单（含姓名与成绩），未按岗位表入库")
+                        continue
                     if kind == "recruit":
                         poss = table_to_positions(rows, file_meta)
                         if poss:

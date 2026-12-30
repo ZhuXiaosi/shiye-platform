@@ -56,6 +56,18 @@ def attachments(html: str, base: str) -> list[tuple[str, str]]:
     return out
 
 
+def doc_title(html: str) -> str:
+    """取详情页 <title>，去掉站名后缀；列表页的锚文本常被截断，用它补全公告名。"""
+    m = re.search(r"<title[^>]*>(.*?)</title>", html or "", re.S | re.I)
+    if not m:
+        return ""
+    title = clean_text(m.group(1))
+    for sep in ("_", "－", "-", "|"):
+        if sep in title:
+            title = title.split(sep)[0]
+    return title.strip()
+
+
 def parse_date(text: str) -> str | None:
     m = re.search(r"(20\d{2})[-/年.](\d{1,2})[-/月.](\d{1,2})", text or "")
     if m:

@@ -43,9 +43,12 @@ SOURCES: dict[str, dict] = {
         "entry_urls": [
             "https://rsj.huaian.gov.cn/",
         ],
-        "list_urls": [],
+        "list_urls": [
+            # 「事业单位招聘」聚合页：同页挂着招聘公告、取消公告与拟聘用公示的「更多」区块
+            "https://rsj.huaian.gov.cn/col/4587_383646/index.html",
+        ],
         "max_notices": 40,
-        "note": "岗位表多为 xlsx / pdf 附件。",
+        "note": "栏目为聚合页，无翻页链接（更多>> 由 js 驱动），招聘公告与拟聘用公示混在同一页；岗位表多为 xlsx / pdf 附件。",
     },
     "常州": {
         "province": "江苏省",
@@ -65,9 +68,11 @@ SOURCES: dict[str, dict] = {
         "entry_urls": [
             "https://rsj.nantong.gov.cn/",
         ],
-        "list_urls": [],
+        "list_urls": [
+            "https://rsj.nantong.gov.cn/ntsrsj/rsks/rsks.html",
+        ],
         "max_notices": 40,
-        "note": "岗位表以 xlsx 附件为主。",
+        "note": "人事考试服务页只挂最近几条，无翻页；岗位表以 xlsx 附件为主。",
     },
     "苏州": {
         "province": "江苏省",

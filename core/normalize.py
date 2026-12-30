@@ -115,11 +115,11 @@ def detect_kind(title: str) -> str:
         return "hire_notice"
     if re.search(r"报名情况|报名人数|缴费人数|报名统计", t):
         return "apply_stats"
-    if re.search(r"招聘|招考|公开选调|遴选", t):
+    if re.search(r"招聘|招考|选聘|公开选调|遴选", t):
         return "recruit"
     return "other"
 
 
 def is_recruitment_title(title: str) -> bool:
     t = title or ""
-    return bool(re.search(r"事业单位|公开招聘|招聘公告|招聘简章|拟聘用|拟录用|岗位表|招聘人员|招考", t))
+    return bool(re.search(r"事业单位|公开招聘|公开选聘|招聘公告|招聘简章|拟聘用|拟录用|岗位表|招聘人员|招考", t))
