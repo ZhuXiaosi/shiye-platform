@@ -338,19 +338,36 @@ def collect(city: str, year: int, force: bool = False) -> dict:
     try:
         # 1) 收集候选公告链接
         candidates: dict[str, str] = {}
-        pages = list(src.get("entry_urls", [])) + list(src.get("list_urls", []))
-        for url in pages:
+
+        def harvest(url: str, force_fetch: bool = False) -> int:
+            html, meta = fetcher.fetch_text(url, force=force_fetch)
+            found = 0
+            for link, title in htmlparse.links(html, url):
+                if normalize.is_recruitment_title(title) and link not in candidates:
+                    candidates[link] = title
+                    found += 1
+            log.append(f"入口 {url} 命中 {found} 条（缓存命中={meta.get('cached')}）")
+            return found
+
+        for url in list(src.get("entry_urls", [])) + list(src.get("list_urls", [])):
             try:
-                html, meta = fetcher.fetch_text(url, force=force)
-                found = 0
-                for link, title in htmlparse.links(html, url):
-                    if normalize.is_recruitment_title(title) and link not in candidates:
-                        candidates[link] = title
-                        found += 1
-                log.append(f"入口 {url} 命中 {found} 条（缓存命中={meta.get('cached')}）")
+                harvest(url, force)
             except Exception as e:
                 stats["errors"] += 1
                 log.append(f"入口抓取失败 {url}: {e}")
+
+        # 栏目列表通常按 index_XXXX_N.html 分页，逐页往下直到 404 或该页没有新公告
+        tpl = src.get("page_url_template")
+        if tpl:
+            for i in range(1, int(src.get("max_list_pages", 0))):
+                page_url = tpl.format(page=i)
+                try:
+                    if harvest(page_url, force) == 0:
+                        log.append(f"列表第 {i} 页无新公告，停止翻页")
+                        break
+                except Exception:
+                    log.append(f"列表翻页结束于第 {i} 页")
+                    break
 
         log.append(f"共发现候选公告 {len(candidates)} 条")
         if not candidates:
@@ -378,12 +395,18 @@ def collect(city: str, year: int, force: bool = False) -> dict:
                 stats["errors"] += 1
                 log.append(f"详情抓取失败 {title[:30]}: {e}")
                 continue
-            stats["notices"] += 1
             published = htmlparse.parse_date(html[:3000]) or htmlparse.parse_date(meta.get("fetched_at", ""))
+            # 标题没写年份的公告（常见于编外招聘）靠发布日期定年度，避免被记到本次采集年度
+            pub_year = int(published[:4]) if published and published[:4].isdigit() else None
+            notice_year = title_year or pub_year or year
+            if notice_year != year:
+                log.append(f"跳过 {notice_year} 年公告：{title[:30]}")
+                continue
+            stats["notices"] += 1
             ann_id = db.insert_announcement(
-                conn, province, city, year, title, url, kind, published, "live",
+                conn, province, city, notice_year, title, url, kind, published, "live",
                 src["name"], meta.get("raw_path"))
-            file_meta = {"province": province, "city": city, "year": year,
+            file_meta = {"province": province, "city": city, "year": notice_year,
                          "source_url": url, "announcement_id": ann_id,
                          "published_at": published}
             if kind == "hire_notice":

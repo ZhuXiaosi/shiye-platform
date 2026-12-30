@@ -26,11 +26,15 @@ SOURCES: dict[str, dict] = {
         "name": "南京市人力资源和社会保障局",
         "entry_urls": [
             "https://rsj.nanjing.gov.cn/",
-            "https://rsj.nanjing.gov.cn/njsrlzyhshbzj/index.html",
         ],
-        "list_urls": [],
-        "max_notices": 60,
-        "note": "公告与拟聘用公示由市人社局统一发布，岗位表以 xlsx 附件形式提供。",
+        "list_urls": [
+            "https://rsj.nanjing.gov.cn/njsrlzyhshbzj/214/228/index_17435.html",
+        ],
+        # 栏目列表按 index_17435_N.html 翻页（N 从 1 起），首页本身是 index_17435.html
+        "page_url_template": "https://rsj.nanjing.gov.cn/njsrlzyhshbzj/214/228/index_17435_{page}.html",
+        "max_list_pages": 8,
+        "max_notices": 80,
+        "note": "公告与拟聘用公示由市人社局统一发布在「公示公告」栏目，岗位表多为 xlsx/xls 附件。",
     },
     "淮安": {
         "province": "江苏省",

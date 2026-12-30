@@ -34,9 +34,9 @@ python3 tools/build_static.py
 | `core/query.py` | 检索/筛选/分面/排序/详情 | `get_meta` 10-79；`search` 129-245；`position_detail` 282-309 |
 | `core/fill.py` | **招满计算引擎**（口径唯一来源） | `unit_key`/`_norm_code` 22-31；`match_hires` 51-71；`apply_fill` 74-123 |
 | `core/normalize.py` | 学历/应届/专业大类/岗位类别归一化、姓名脱敏 | `MAJOR_RULES` 12-31；`edu_level` 46-53；`detect_kind` 112-120 |
-| `collectors/pipeline.py` | 采集管线：入口页→公告详情→附件 xlsx/xls→入库 | 表头规则 `FIELD_RULES`/`HIRE_RULES` 16-44；列映射 `_match_score`/`_map_columns` 47-84；`find_header` 87-98；`table_to_*` 132-272；`collect` 326-478；`probe` 483-495 |
+| `collectors/pipeline.py` | 采集管线：入口页/栏目翻页→公告详情→附件 xlsx/xls→入库 | 表头规则 16-44；列映射 `_match_score`/`_map_columns` 47-84；`find_header` 87-99；`table_to_*` 132-273；`collect` 326-504；`probe` 506-519 |
 | `collectors/fetcher.py` | 抓取 + 按 URL 哈希落盘缓存（`data/raw`，TTL 24h）、gzip、防爬识别 | `fetch` 61-114；防爬标记 25 |
-| `collectors/registry.py` | 城市数据源注册表（新增城市只改这里） | `SOURCES` 9-90 |
+| `collectors/registry.py` | 城市数据源注册表（入口页、栏目列表、`page_url_template` 翻页、公告上限） | `SOURCES` 9-94 |
 | `collectors/htmlparse.py` / `xlsx.py` / `xls.py` | 轻量 HTML 表格/链接/附件解析；zipfile 手写 xlsx 读取 + 合并表头；OLE2/BIFF8 手写 xls 读取 | `xlsx.read_workbook`、`xls.read_workbook`、`merged_header` |
 | `web/*` | 单页前端（原生 JS，无框架）：省份/城市/年度、条件自查、分面筛选、详情抽屉、采集弹窗 | `staticSearch` `app.js:41-148`、`renderDrawer` 620-712、`showAbout` 725-747 |
 | `tools/build_static.py` | 导出 `data.json` + 注入 `window.STATIC_MODE` | `export` 28-65；`build` 68-102 |
@@ -67,13 +67,12 @@ python3 tools/build_static.py
 
 | 城市 | 年度 | 来源 | 岗位 | 计划人数 | 拟聘 | 备注 |
 |---|---|---|---|---|---|---|
-| 南京 | 2027 | live | 313 | 678 | 0 | 唯一有数据的城市；2027 拟聘公示尚未发布（12-30 核实），故全部落「待公示」 |
-| 南京 | 2026 | live | 0 | 0 | 22 | 只有 4 份真实拟聘公示（12-22~12-28），该年度岗位表未采集 |
+| 南京 | 2027 | live | 313 | 678 | 0 | 2027 拟聘公示尚未发布（12-30 核实），故全部落「待公示」 |
+| 南京 | 2026 | live | 21 | 0 | 95 | 3 份招聘公告 + 13 份拟聘公示；源表招聘人数多为 0（长期招聘/不限），计划人数合计因此为 0 |
 | 扬州 / 淮安 / 常州 / 南通 / 苏州 / 泰州 | — | — | 0 | 0 | 0 | 未采集成功，界面显示空结果 |
 
-合计 313 岗位、678 计划人数、22 条拟聘、0 条报名统计。演示数据已于 2026-12-30 全部删除，且不再自动灌入。
-`collect_jobs` 现存 4 条历史任务：南京 2026 抓到 3 条拟聘、南京 2027 抓到 313 岗位、扬州 2026 失败（errors=1）；
-拟聘重解析与清理是定向脚本，未走采集任务，任务表因此没有新增记录。
+合计 334 岗位、678 计划人数、95 条拟聘、0 条报名统计。演示数据已于 2026-12-30 全部删除，且不再自动灌入。
+采集入口已改为「入口页 + 栏目翻页」（南京 18 条候选，之前只有 5 条）；`collect_jobs` 记录会随每次采集新增。
 
 ## 6. 部署
 
@@ -115,9 +114,7 @@ sh "$TRAE_DEPLOY" deployments create --site-id 37sszj867075g654p1l \
 
 ## 8. 待办候选
 
-- 2027 拟聘公示上线后重采（当前不存在，见 7.1；可先做定时探测，出现即采）
-- 采集入口改走站点检索接口（`/igs/front/search/publish/data/list.html`，栏目 3348 条可枚举，
-  首页只挂 5 条；改造成本中等，`registry.py` 需支持声明式接口配置）
+- 2027 拟聘公示上线后重采（当前不存在，见 7.1；现在栏目翻页可自动发现，重跑采集即可）
 - 扬州重试 / 备用入口 / 镜像源，让至少一城有 live 数据
 - 扩充 `registry.py` 到更多设区市，验证解析规则泛化
 - 跨年对比、单位维度聚合（招满情况按单位、按主管部门）
@@ -135,6 +132,9 @@ sh "$TRAE_DEPLOY" deployments create --site-id 37sszj867075g654p1l \
 
 ## 10. 变更记录
 
+- 2026-12-30　采集入口支持栏目翻页：`registry` 增加 `list_urls` + `page_url_template` + `max_list_pages`，
+  `pipeline.collect` 逐页抓取直到 404 / 无新公告；南京候选公告 5→18 条，重采后 2026 年度补到 21 个岗位、95 条拟聘。
+- 2026-12-30　修复公告年度误标：标题无年份时改用发布日期定年度（此前「人事考试中心编外招聘」被记成 2027）。
 - 2026-12-30　移除全部演示数据（`positions` 396→313，`hires` 124→22，`applications` 83→0，
   `announcements` 13→6），删除 `seed/demo_data.py`，停用自动灌数；前端「数据说明」与静态站采集说明同步改写。
 
