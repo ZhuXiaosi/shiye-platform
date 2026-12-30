@@ -123,7 +123,12 @@ sh "$TRAE_DEPLOY" deployments create --site-id 37sszj867075g654p1l \
 11. **xls 里的「招聘人数」常是公式**：扬州、盐城的岗位表由 WPS 导出，人数列是 `FORMULA` 记录且缓存值为 0，
     标准库读到 0 → `parse_plan` 回落为 1，但合计仍显示 0（界面按 0 显示「若干」）。要拿到真实人数，
     需要跟进公式引用（多为另一张表的 COUNTIF），成本较高。
-12. **扬州列表页是 JS 渲染**：`hrss.yangzhou.gov.cn/yzrsks/sydwzp/index.html` 只有 5 KB 骨架，
+12. **「其他」列曾被整体漏映射**：扬州岗位表把应届要求写在「其他」列（如「2026年毕业生，取得相应学位，中共党员」），
+    而 `FIELD_RULES` 的 other 只认「其他条件/其他要求」，导致应届口径全部落成「不限应届」。
+    已把「其他」加入关键词，并让 `fresh_policy` 同时参考「招聘对象」与「其他」两列（扬州 61 条恢复为「应届限定」）。
+13. **用户本地下到的附件是 DRM 加密的**：扬州岗位表用亿赛通 E-SafeNet 透明加密（文件头含 `E-SafeNet`/`LOCK`），
+    浏览器下载后本地无法直接解析；服务端抓取到的是明文 OLE2，解析不受影响。
+14. **扬州列表页是 JS 渲染**：`hrss.yangzhou.gov.cn/yzrsks/sydwzp/index.html` 只有 5 KB 骨架，
     列表由 `unitbuild.js` 现场渲染，抓不到链接。现用 `registry.seed_urls` 直接登记公告详情页，
     新增公告需要人工补 seed。盐城的 `rsj.` 子域已 502，正确域名是 `jsychrss.yancheng.gov.cn`。
 
@@ -148,6 +153,9 @@ sh "$TRAE_DEPLOY" deployments create --site-id 37sszj867075g654p1l \
 - 提交信息沿用现有风格：`feat:` / `fix:` + 中文描述。
 
 ## 10. 变更记录
+
+- 2026-12-30　修复应届口径：`other` 字段补上「其他」关键词，`fresh_policy` 同时读「招聘对象」与「其他」两列
+  （扬州 61 条由「不限应届」纠正为「应届限定」）。命中率变化：扬州 应届 61 / 不限 37 / 仅社会 1。
 
 - 2026-12-30　接入扬州、盐城：扬州改用 `hrss.yangzhou.gov.cn` + `seed_urls`（列表页 JS 渲染），
   盐城接入 `jsychrss.yancheng.gov.cn/col/col3431` 并补登统一招聘公告种子；新增附件按文件头识别格式

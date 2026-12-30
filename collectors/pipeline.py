@@ -27,7 +27,7 @@ FIELD_RULES: list[tuple[str, tuple[str, ...]]] = [
     ("fresh", ("招聘对象", "招聘范围", "应届", "生源")),
     ("hukou", ("户籍", "户口")),
     ("age", ("年龄",)),
-    ("other", ("其他条件", "其他资格条件", "其他要求", "招聘条件", "资格条件")),
+    ("other", ("其他条件", "其他资格条件", "其他要求", "其他", "招聘条件", "资格条件")),
     ("exam", ("考试", "笔试")),
     ("funding", ("经费",)),
     ("hire_mode", ("用人方式", "聘用方式", "编制", "用工形式")),
@@ -199,7 +199,8 @@ def table_to_positions(rows: list[list[str]], meta: dict) -> list[dict]:
         plan = parse_plan(get("plan")) if get("plan") else 1
         major_req = get("major")
         edu = get("education")
-        fresh = get("fresh") or get("other")
+        # 应届要求有时写在「招聘对象」，有时混在「其他」里（如「2026年毕业生，取得相应学位」），两列都要看
+        fresh = " ".join(x for x in (get("fresh"), get("other")) if x)
         pos = {
             "province": meta["province"],
             "city": meta["city"],
