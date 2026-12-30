@@ -18,11 +18,11 @@ from core import db, normalize
 FIELD_RULES: list[tuple[str, tuple[str, ...]]] = [
     ("code", ("岗位代码", "职位代码", "岗位编号", "岗位编码", "代码")),
     ("dept", ("主管部门", "主管单位", "主管机关")),
-    ("unit", ("招聘单位名称", "单位名称", "招聘单位", "用人单位", "聘用单位", "设岗单位")),
+    ("unit", ("选聘单位", "招聘单位名称", "单位名称", "招聘单位", "用人单位", "聘用单位", "设岗单位")),
     ("category", ("岗位类别", "岗位类型", "职位类别", "岗位性质")),
     ("description", ("岗位描述", "岗位简介", "拟聘工作简介", "岗位职责", "工作内容")),
     ("name", ("岗位名称", "职位名称", "招聘岗位", "岗位")),
-    ("plan", ("招聘人数", "招聘计划", "计划数", "拟招聘人数", "人数", "名额")),
+    ("plan", ("选聘计划", "选聘人数", "招聘人数", "招聘计划", "计划数", "拟招聘人数", "人数", "名额")),
     ("education", ("学历",)),
     ("degree", ("学位",)),
     ("major", ("专业",)),
@@ -59,10 +59,13 @@ def _match_score(text: str, kws: tuple[str, ...]) -> int:
     penal = any(m in t for m in _METRIC_MARKS)
     # 多级表头合并后是「招聘条件 其他资格条件」这种形式，按空格切开逐段比较，避免整段匹配不上
     parts = [p for p in re.split(r"\s+", (text or "").strip()) if p]
+    cands = [t] + [re.sub(r"\s+", "", p) for p in parts]
     best = 0
     for kw in kws:
         kw = re.sub(r"\s+", "", kw)
-        for cand in [t] + [re.sub(r"\s+", "", p) for p in parts]:
+        cur = 0
+        hits = 0
+        for cand in cands:
             if cand == kw:
                 s = 4
             elif cand.startswith(kw):
@@ -72,9 +75,16 @@ def _match_score(text: str, kws: tuple[str, ...]) -> int:
             else:
                 continue
             s = s * 100 + min(len(kw), 20)
-            if penal:
-                s = 1
-            best = max(best, s)
+            if s > cur:
+                cur, hits = s, 1
+            elif s == cur:
+                hits += 1
+        if penal:
+            cur = 1
+        elif cur:
+            # 多段命中说明这一列更专一：「选聘单位 选聘单位」应胜过「选聘单位 主管部门」
+            cur += (hits - 1) * 10
+        best = max(best, cur)
     return best
 
 
@@ -228,6 +238,9 @@ def table_to_positions(rows: list[list[str]], meta: dict,
         unit = get("unit") or carry.get("unit", "")
         name = get("name")
         if not unit or not name or unit in ("合计", "总计") or name in ("合计", "小计"):
+            continue
+        # 表尾常有一行整行合并的「说明：…」，不是岗位
+        if unit.startswith(("说明", "注：", "备注：", "注: ")) or name.startswith(("说明", "注：", "备注：")):
             continue
         if len(unit) > 60:
             continue
