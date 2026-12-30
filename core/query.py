@@ -1,7 +1,7 @@
 """检索、筛选、统计与详情查询。"""
 from __future__ import annotations
 
-from core import db, fill, normalize
+from core import db, fill, normalize, rules
 
 DEFAULT_CITY = "扬州"
 DEFAULT_YEAR = 2026
@@ -70,12 +70,13 @@ def get_meta() -> dict:
         "sources": source_caps,
         "defaults": {"city": DEFAULT_CITY, "year": DEFAULT_YEAR},
         "filters": {
-            "education": normalize.EDU_ORDER + ["不限"],
-            "fresh": normalize.FRESH_OPTIONS,
-            "major": normalize.MAJOR_CATEGORIES + ["其他专业"],
-            "category": normalize.JOB_CATEGORIES,
-            "status": fill.STATUS_ORDER,
+            "education": rules.EDU_OPTIONS,
+            "fresh": rules.FRESH_OPTIONS,
+            "major": rules.MAJOR_OPTIONS,
+            "category": rules.CATEGORY_OPTIONS,
+            "status": rules.STATUS_OPTIONS,
         },
+        "rules": rules.as_dict(),
     }
 
 
@@ -128,13 +129,6 @@ def _split_multi(v: str | None) -> list[str]:
     return [x for x in (v or "").split("/") if x]
 
 
-EDU_RANK = {"不限": 0, "大专及以下": 1, "本科": 2, "硕士研究生": 3, "博士研究生": 4}
-STATUS_ALLOWED = {
-    "应届毕业生": ("应届限定", "不限应届"),
-    "非应届毕业生": ("不限应届", "仅社会人员"),
-}
-
-
 def search(params: dict) -> dict:
     conn = db.get_conn()
     city = (params.get("city") or DEFAULT_CITY).strip()
@@ -169,10 +163,10 @@ def search(params: dict) -> dict:
 
     # 报考条件自查：我的学历 / 我的身份（“我能报哪些”口径）
     if my_edu:
-        limit = EDU_RANK.get(my_edu, 4)
-        rows = [r for r in rows if EDU_RANK.get(r.get("edu_level") or "不限", 0) <= limit]
-    if my_status in STATUS_ALLOWED:
-        allowed = STATUS_ALLOWED[my_status]
+        limit = rules.EDU_RANK.get(my_edu, 4)
+        rows = [r for r in rows if rules.EDU_RANK.get(r.get("edu_level") or "不限", 0) <= limit]
+    if my_status in rules.STATUS_ALLOWED:
+        allowed = rules.STATUS_ALLOWED[my_status]
         rows = [r for r in rows if (r.get("fresh_policy") or "不限应届") in allowed]
 
     if education:
@@ -197,7 +191,7 @@ def search(params: dict) -> dict:
     elif sort == "applied_desc":
         rows.sort(key=lambda r: (-(r.get("applied_count") or 0), r.get("unit") or ""))
     else:
-        order = {s: i for i, s in enumerate(fill.STATUS_ORDER)}
+        order = {s: i for i, s in enumerate(rules.STATUS_OPTIONS)}
         rows.sort(key=lambda r: (order.get(r.get("fill_status"), 9), r.get("unit") or "",
                                  r.get("code") or ""))
 
@@ -207,7 +201,7 @@ def search(params: dict) -> dict:
 
     plan_total = sum(int(r.get("plan_count") or 0) for r in rows)
     hired_total = sum(int(r.get("hired_count") or 0) for r in rows)
-    status_counts = {s: 0 for s in fill.STATUS_ORDER}
+    status_counts = {s: 0 for s in rules.STATUS_OPTIONS}
     for r in rows:
         status_counts[r.get("fill_status")] = status_counts.get(r.get("fill_status"), 0) + 1
     edu_counts: dict[str, int] = {}
@@ -239,12 +233,12 @@ def search(params: dict) -> dict:
     }
 
     facets = {
-        "education": _count_facet(base_rows, "edu_level", normalize.EDU_ORDER),
-        "fresh": _count_facet(base_rows, "fresh_policy", normalize.FRESH_OPTIONS),
+        "education": _count_facet(base_rows, "edu_level", rules.FACET_ORDER["education"]),
+        "fresh": _count_facet(base_rows, "fresh_policy", rules.FACET_ORDER["fresh"]),
         "major": _count_major_facet(base_rows),
-        "category": _count_facet(base_rows, "category", normalize.JOB_CATEGORIES),
-        "status": _count_facet(base_rows, "fill_status", fill.STATUS_ORDER),
-        "origin": _count_facet(base_rows, "data_origin", ["live"]),
+        "category": _count_facet(base_rows, "category", rules.FACET_ORDER["category"]),
+        "status": _count_facet(base_rows, "fill_status", rules.FACET_ORDER["status"]),
+        "origin": _count_facet(base_rows, "data_origin", rules.FACET_ORDER["origin"]),
     }
 
     fetched = [r.get("fetched_at") for r in page_rows if r.get("fetched_at")]
@@ -292,7 +286,7 @@ def _count_major_facet(rows: list[dict]) -> list[dict]:
         for c in cats:
             counts[c] = counts.get(c, 0) + 1
     out = []
-    for k in normalize.MAJOR_CATEGORIES + ["其他专业"]:
+    for k in rules.FACET_ORDER["major"]:
         out.append({"value": k, "count": counts.get(k, 0)})
     return out
 

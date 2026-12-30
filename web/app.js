@@ -24,13 +24,14 @@
   const $ = (id) => document.getElementById(id);
 
   const STATIC = !!window.STATIC_MODE;
-  const EDU_RANK = { "不限": 0, "大专及以下": 1, "本科": 2, "硕士研究生": 3, "博士研究生": 4 };
-  const STATUS_ALLOWED = {
-    "应届毕业生": ["应届限定", "不限应届"],
-    "非应届毕业生": ["不限应届", "仅社会人员"],
-  };
   const ORIGIN_LABEL = { live: "正式采集", demo: "演示数据" };
   const CATEGORY_SHORT = { "专业技术岗": "专技", "管理岗": "管理", "工勤技能岗": "工勤" };
+
+  /* 筛选口径全部来自 meta.rules（服务端 core/rules.py 定义、build_static 导出），
+     前端不再自己维护学历档位、应届容许值、分面顺序等常量。 */
+  function RULES() {
+    return (state.meta && state.meta.rules) || {};
+  }
 
   /* ---------- 静态模式：在浏览器内完成检索 ---------- */
   function splitSel(v) {
@@ -40,6 +41,7 @@
 
   function staticSearch(q) {
     const D = window.__DATA__;
+    const R = RULES();
     const city = (q.city || "扬州").trim();
     const year = Number(q.year || 2026);
     const province = (q.province || "").trim();
@@ -55,12 +57,14 @@
     }
     const base = rows.slice();
 
+    const eduRank = R.edu_rank || {};
     if (q.my_edu) {
-      const lim = EDU_RANK[q.my_edu] || 4;
-      rows = rows.filter((r) => (EDU_RANK[r.edu_level || "不限"] || 0) <= lim);
+      const lim = eduRank[q.my_edu] || 4;
+      rows = rows.filter((r) => (eduRank[r.edu_level || "不限"] || 0) <= lim);
     }
-    if (STATUS_ALLOWED[q.my_status]) {
-      const allowed = STATUS_ALLOWED[q.my_status];
+    const statusAllowed = R.status_allowed || {};
+    if (statusAllowed[q.my_status]) {
+      const allowed = statusAllowed[q.my_status];
       rows = rows.filter((r) => allowed.includes(r.fresh_policy || "不限应届"));
     }
 
@@ -78,8 +82,9 @@
     if (statusSel.length) rows = rows.filter((r) => anyOf(statusSel, r.fill_status));
     if (originSel.length) rows = rows.filter((r) => anyOf(originSel, r.data_origin));
 
-    const order = { "已招满": 0, "部分招满": 1, "未招满": 2, "待公示": 3 };
-    const sort = q.sort || "default";
+    const order = {};
+    (R.status_options || []).forEach((s, i) => { order[s] = i; });
+    const sort = (R.sort_options || []).some((o) => o.value === q.sort) ? q.sort : "default";
     if (sort === "plan_desc") rows.sort((a, b) => (b.plan_count || 0) - (a.plan_count || 0));
     else if (sort === "fill_asc") rows.sort((a, b) => (a.fill_rate || 0) - (b.fill_rate || 0));
     else if (sort === "fill_desc") rows.sort((a, b) => (b.fill_rate || 0) - (a.fill_rate || 0));
@@ -101,6 +106,7 @@
       eduCount[k] = (eduCount[k] || 0) + 1;
     });
 
+    const F = R.facets || {};
     const facet = (field, list) => list.map((v) => ({
       value: v, count: base.filter((r) => (r[field] || "不限") === v).length,
     }));
@@ -132,14 +138,12 @@
         has_hire_notice: (scope.announcements || 0) > 0,
       },
       facets: {
-        education: facet("edu_level", ["大专及以下", "本科", "硕士研究生", "博士研究生", "不限"]),
-        fresh: facet("fresh_policy", ["应届限定", "不限应届", "仅社会人员"]),
-        major: ["计算机类", "电子信息类", "财经财会类", "法律类", "医学类", "教育类", "语言文学类",
-          "土木建筑类", "管理类", "农林环境类", "机电机械类", "不限专业", "其他专业"]
-          .map((v) => ({ value: v, count: majorCount[v] || 0 })),
-        category: facet("category", ["管理岗", "专业技术岗", "工勤技能岗"]),
-        status: facet("fill_status", ["已招满", "部分招满", "未招满", "待公示"]),
-        origin: ["live", "demo"].map((v) => ({
+        education: facet("edu_level", F.education || []),
+        fresh: facet("fresh_policy", F.fresh || []),
+        major: (F.major || []).map((v) => ({ value: v, count: majorCount[v] || 0 })),
+        category: facet("category", F.category || []),
+        status: facet("fill_status", F.status || []),
+        origin: (F.origin || []).map((v) => ({
           value: v, count: base.filter((r) => (r.data_origin || "live") === v).length,
         })),
       },
@@ -298,15 +302,22 @@
   }
 
   function fillConditionSelects() {
+    const R = RULES();
     const eduSel = $("selMyEdu");
-    eduSel.innerHTML = ["大专及以下", "本科", "硕士研究生", "博士研究生"]
-      .map((e) => `<option value="${e}">${e}</option>`).join("");
+    eduSel.innerHTML = (R.my_edu_options || [])
+      .map((e) => `<option value="${esc(e)}">${esc(e)}</option>`).join("");
     eduSel.value = state.myEdu;
 
     const stSel = $("selMyStatus");
-    stSel.innerHTML = ["非应届毕业生", "应届毕业生"]
-      .map((s) => `<option value="${s}">${s === "非应届毕业生" ? "非应届 · 社会人员" : "应届毕业生"}</option>`).join("");
+    stSel.innerHTML = (R.my_status_options || [])
+      .map((s) => `<option value="${esc(s)}">${s === "非应届毕业生" ? "非应届 · 社会人员" : esc(s)}</option>`)
+      .join("");
     stSel.value = state.myStatus;
+
+    const sortSel = $("selSort");
+    sortSel.innerHTML = (R.sort_options || [])
+      .map((o) => `<option value="${esc(o.value)}">${esc(o.label)}</option>`).join("");
+    sortSel.value = state.sort;
   }
 
   /* ---------------- 事件 ---------------- */

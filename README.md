@@ -60,6 +60,7 @@ python3 tools/build_static.py     # 导出静态站点到 build/public
 ├── core/
 │   ├── db.py              # SQLite 建表与读写（每线程复用连接）
 │   ├── query.py           # 检索、筛选、分面、排序、岗位详情
+│   ├── rules.py           # 检索口径唯一来源（学历档位/应届容许值/排序/分面顺序）
 │   ├── fill.py            # 招满计算引擎（口径唯一来源）
 │   └── normalize.py       # 学历/应届/专业大类/类别归一化、姓名脱敏
 ├── collectors/
@@ -122,7 +123,10 @@ python3 tools/build_static.py     # 导出静态站点到 build/public
 ## 开发约定
 
 - 零第三方依赖：服务端只用标准库，前端不引框架与 CDN。
-- 筛选/排序规则有两份实现（服务端 `core/query.py`、前端静态模式 `web/app.js`），
-  导出侧 `tools/build_static.py` 还要复刻字段裁剪，**改口径必须同步**，否则线上快照与本地 API 会漂移。
+- 筛选口径只写一份：学历档位、我的身份容许值、招满状态顺序、排序与服务端分面顺序都在
+  [core/rules.py](core/rules.py)，随 `meta.rules` 导出；`core/query.py` 与静态站 `web/app.js`
+  都读同一份配置，新增或修改口径只需改这里。
+- 检索算法仍有两处实现（服务端 `core/query.py`、前端 `web/app.js`），但枚举与顺序不再各写一套；
+  改筛选逻辑时两侧都要跑一遍，静态站用 `tools/build_static.py` 导出后对比结果数。
 - 提交信息用 `feat:` / `fix:` / `docs:` + 中文描述。
 - 续接开发前先读 [HANDOFF.md](HANDOFF.md)，里面记了代码地图、已知坑与待办顺序。

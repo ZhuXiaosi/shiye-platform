@@ -34,6 +34,7 @@ python3 tools/build_static.py
 | `core/query.py` | 检索/筛选/分面/排序/详情 | `get_meta` 10-79；`search` 129-245；`position_detail` 282-309 |
 | `core/fill.py` | **招满计算引擎**（口径唯一来源） | `unit_key`/`_norm_code` 22-31；`match_hires` 51-71；`apply_fill` 74-123 |
 | `core/normalize.py` | 学历/应届/专业大类/岗位类别归一化、姓名脱敏 | `MAJOR_RULES` 12-31；`edu_level` 46-53；`detect_kind` 112-120 |
+| `core/rules.py` | **检索口径唯一来源**（学历档位、应届容许值、排序、分面顺序），随 `meta.rules` 导出给前端 | `EDU_RANK` 16；`STATUS_ALLOWED` 22-25；`SORT_OPTIONS` 34-40；`as_dict` 57-72 |
 | `collectors/pipeline.py` | 采集管线：入口页/栏目翻页/CMS 列表接口→公告详情→附件 xlsx/xls→入库 | 表头规则 16-44；列映射 `_match_score`/`_map_columns` 47-84；`find_header` 87-99；`table_to_*` 132-273；`harvest_list_api` 405-437；`collect` 439-540 |
 | `collectors/fetcher.py` | 抓取 + 按 URL 哈希落盘缓存（`data/raw`，TTL 24h）、gzip、防爬识别 | `fetch` 61-114；防爬标记 25 |
 | `collectors/registry.py` | 城市数据源注册表（入口页、栏目列表、`page_url_template` 翻页、`list_api` 列表接口、公告上限） | `SOURCES` 9-110 |
@@ -160,7 +161,6 @@ sh "$TRAE_DEPLOY" deployments create --site-id 37sszj867075g654p1l \
 - 跨年对比、单位维度聚合（招满情况按单位、按主管部门）
 - 详情深链（hash 路由，便于分享单个岗位）+ 结果 CSV 导出
 - 提交流程脚本化：`build_static` + `deployments create` 一条命令
-- 下沉一份共享筛选规则（导出 JSON 或生成 JS），消除 `query.py` / `app.js` / `build_static.py` 三处漂移
 
 ## 9. 约定
 
@@ -169,8 +169,18 @@ sh "$TRAE_DEPLOY" deployments create --site-id 37sszj867075g654p1l \
 - **不放演示数据**：库里只允许真实采集数据（`data_origin='live'`），没有数据的城市就显示空结果；
   `seed/demo_data.py` 已删除，`bootstrap()` 不再灌数据，`/api/seed` 返回 410。
 - 提交信息沿用现有风格：`feat:` / `fix:` + 中文描述。
+- **筛选口径只写一份**：学历档位、我的身份容许值、排序项、分面顺序都在 `core/rules.py`；
+  前端 `web/app.js` 一律读 `meta.rules`，不再本地硬编码常量。新增口径（例如新的招满状态或排序）
+  改 rules 即可，服务端检索与静态站同时生效。
 
 ## 10. 变更记录
+
+- 2026-12-30　下沉筛选口径：新增 `core/rules.py` 作为学历档位、我的身份容许值、招满状态顺序、
+  排序项与分面顺序的唯一来源，随 `meta.rules` 导出；`core/query.py` 与 `web/app.js` 都改为引用它，
+  删掉前端本地 `EDU_RANK`/`STATUS_ALLOWED` 与硬编码分面列表。顺带统一两处差异：教育分面统一含
+  「不限」项、数据来源分面统一为 `live`；排序下拉改由 `rules.sort_options` 渲染（index.html 不再硬编码）。
+  验证：扬州 102 / 盐城 583 / 淮安 479 / 南京 312 不变；默认「本科 + 非应届」筛选下静态站与服务端
+  同为扬州 27、盐城 237。
 
 - 2026-12-30　补常州、苏州，扩充淮安：淮安接入「通知公告」col/4588（医院/技师/教育系统单独招聘，329→479 岗）；
   常州接入 `class/IQCNPLQO`（54 岗）；苏州换 `hrss.suzhou.gov.cn` 并新增 `page_start`（首页 list.shtml、第 1 页 list_2），
