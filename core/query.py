@@ -216,10 +216,13 @@ def search(params: dict) -> dict:
         memo_units.add(r.get("unit"))
         edu_counts[r.get("edu_level") or "不限"] = edu_counts.get(r.get("edu_level") or "不限", 0) + 1
 
-    # 公告宣称的总人数取最大值而不是求和：同一批次常有统领公告 + 下属单位公告，求和会重复计算
+    # 公告宣称的总人数取最大值而不是求和：同一批次常有统领公告 + 下属单位公告，求和会重复计算。
+    # 只统计岗位表已入库的公告，避免「公告说 331 人、岗位表 0 条」被当成缺口。
     claimed = conn.execute(
-        """SELECT COALESCE(MAX(claimed_total), 0) FROM announcements
-           WHERE city=? AND year=? AND kind='recruit'""", (city, year)).fetchone()[0]
+        """SELECT COALESCE(MAX(a.claimed_total), 0) FROM announcements a
+           WHERE a.city=? AND a.year=? AND a.kind='recruit' AND a.claimed_total IS NOT NULL
+             AND EXISTS (SELECT 1 FROM positions p WHERE p.announcement_id=a.id)""",
+        (city, year)).fetchone()[0]
 
     stats = {
         "positions": total,

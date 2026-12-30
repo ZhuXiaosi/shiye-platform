@@ -221,9 +221,12 @@ def scope_stats(conn, city: str, year: int) -> dict:
     anns = conn.execute(
         "SELECT COUNT(*) AS n FROM announcements WHERE city=? AND year=?", (city, year)
     ).fetchone()["n"]
+    # 只认「岗位表已入库」的招聘公告：否则公告说 331 人、岗位表 0 条时会误导成缺口
     claimed = conn.execute(
-        """SELECT COALESCE(MAX(claimed_total),0) AS n FROM announcements
-           WHERE city=? AND year=? AND kind='recruit'""", (city, year)
+        """SELECT COALESCE(MAX(a.claimed_total),0) AS n FROM announcements a
+           WHERE a.city=? AND a.year=? AND a.kind='recruit' AND a.claimed_total IS NOT NULL
+             AND EXISTS (SELECT 1 FROM positions p WHERE p.announcement_id=a.id)""",
+        (city, year),
     ).fetchone()["n"]
     return {
         "positions": row["positions"] or 0,

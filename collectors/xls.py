@@ -147,8 +147,13 @@ def _records(buf: bytes):
         i += rl
 
 
-class _Chunks:
-    """跨 CONTINUE 记录的顺序读取器（共享字符串表会跨记录）。"""
+class _ChunkReader:
+    """跨 CONTINUE 记录的顺序读取器。
+
+    SST 被 Excel 按 8224 字节切成多条记录，字符串常常横跨记录边界。逐条读会把
+    后续字符串全丢掉（盐城岗位表因此只读出 600/2656 个字符串，第 104 行之后
+    的招聘单位、岗位名称、岗位代码整列为空），所以必须按块拼接后再读。
+    """
 
     def __init__(self, chunks: list[bytes]):
         self.chunks = chunks
@@ -164,68 +169,75 @@ class _Chunks:
         self._norm()
         return self.ci >= len(self.chunks)
 
-    def read(self, n: int) -> bytes:
-        self._norm()
-        if self.ci >= len(self.chunks):
-            raise ValueError("读数越界")
-        out = self.chunks[self.ci][self.pos:self.pos + n]
-        if len(out) < n:
-            raise ValueError("记录被截断")
-        self.pos += n
-        return out
+    def at_chunk_end(self) -> bool:
+        """当前块是否读完（不自动跳到下一块，用于识别跨块边界）。
+
+        remain() 会自动 _norm 到下一块，如果用它判断「该读续接标志了」，
+        条件永远不会成立，字符串尾部会整体偏移 1 字节并一路雪崩。
+        """
+        return self.ci >= len(self.chunks) or self.pos >= len(self.chunks[self.ci])
 
     def remain(self) -> int:
         self._norm()
         return 0 if self.ci >= len(self.chunks) else len(self.chunks[self.ci]) - self.pos
 
-    def u8(self) -> int:
-        return self.read(1)[0]
+    def read(self, n: int) -> bytes:
+        parts: list[bytes] = []
+        left = n
+        while left > 0:
+            self._norm()
+            if self.ci >= len(self.chunks):
+                raise ValueError("读数越界")
+            take = min(left, len(self.chunks[self.ci]) - self.pos)
+            parts.append(self.chunks[self.ci][self.pos:self.pos + take])
+            self.pos += take
+            left -= take
+        return b"".join(parts)
 
-    def u16(self) -> int:
-        return struct.unpack("<H", self.read(2))[0]
-
-    def u32(self) -> int:
-        return struct.unpack("<I", self.read(4))[0]
+    def next_chunk(self) -> None:
+        self.ci += 1
+        self.pos = 0
 
 
 def _read_sst(chunks: list[bytes]) -> list[str]:
-    r = _Chunks(chunks)
+    r = _ChunkReader(chunks)
     try:
-        r.u32()                          # 引用总数
-        r.u32()                          # 唯一字符串数
-    except ValueError:
+        r.read(4)                        # 引用总数
+        unique = struct.unpack("<I", r.read(4))[0]
+    except (ValueError, struct.error):
         return []
     out: list[str] = []
-    while not r.eof():
+    for _ in range(unique):
         try:
-            cch = r.u16()
-            grbit = r.u8()
-            nruns = r.u16() if grbit & 0x08 else 0
-            ext = r.u32() if grbit & 0x04 else 0
+            cch = struct.unpack("<H", r.read(2))[0]
+            grbit = r.read(1)[0]
+            nruns = struct.unpack("<H", r.read(2))[0] if grbit & 0x08 else 0
+            ext = struct.unpack("<i", r.read(4))[0] if grbit & 0x04 else 0
             compressed = (grbit & 0x01) == 0
             chars: list[str] = []
             left = cch
             while left > 0:
-                if r.remain() == 0:
-                    r.ci += 1
-                    r.pos = 0
-                    r._norm()             # 续接块首字节重新声明压缩标志
-                    compressed = (r.u8() & 0x01) == 0
+                if r.at_chunk_end():
+                    # 字符数据跨块：续接块首字节是新的压缩标志（只带 fHighByte）
+                    if r.ci + 1 >= len(r.chunks):
+                        raise ValueError("字符串被截断")
+                    r.next_chunk()
+                    compressed = (r.read(1)[0] & 0x01) == 0
                 if compressed:
                     take = min(left, r.remain())
                     chars.append(r.read(take).decode("latin-1"))
                 else:
                     take = min(left, r.remain() // 2)
                     if take <= 0:
-                        raise ValueError("续接块字节不足")
+                        raise ValueError("UTF-16 续接块只剩半个字符")
                     chars.append(r.read(take * 2).decode("utf-16-le", "ignore"))
                 left -= take
             if nruns:
-                r.read(4 * nruns)
+                r.read(4 * nruns)        # 富文本格式段，无标志字节
             if ext:
-                r.read(ext)
+                r.read(ext)              # 拼音/注音数据，无标志字节
             out.append("".join(chars))
-        except (ValueError, IndexError):
+        except (ValueError, struct.error, IndexError):
             break
     return out
 
